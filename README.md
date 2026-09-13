@@ -1,56 +1,98 @@
-# Welcome to your Expo app 👋
+# MeTube
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An open-source, offline, YouTube-style video player for the videos already on your phone.
+Built with [Expo](https://expo.dev) / React Native, runs on iPhone and Android from one codebase.
 
-## Get started
+## What it does
 
-1. Install dependencies
+| YouTube feature | MeTube |
+| --- | --- |
+| Home feed with thumbnails, durations, "views • date" | ✅ Scans your gallery (`expo-media-library`), renders thumbnails, filter chips (Recently added, Most watched, Unwatched, Shuffle, Under 1 min, Over 10 min, Portrait, per album) |
+| Watch screen | ✅ Custom YouTube-style controls: tap to show/hide, **double-tap left/right to skip ±10 s** (accumulates "20 seconds"…), **hold to play at 2×**, red scrub bar with drag preview, time readout, fullscreen (rotates to landscape), Picture-in-Picture |
+| Previous / next video | ✅ Centre ⏮ ⏯ ⏭ buttons walk the queue (the list you opened the video from) |
+| Up next + Autoplay | ✅ Queue list with "Now playing" marker, autoplay toggle, 5-second **"Up next in…"** end screen with Cancel / Play now |
+| Shorts | ✅ Full-screen vertical pager in **random order — swipe up for the next random video**, swipe down for the previous, tap to pause, double-tap to like, like/dislike/share rail, reshuffle button |
+| Resume where you left off | ✅ Red progress bar on thumbnails, resumes on reopen, "views" = your own play count |
+| Like / Dislike / Save / Share | ✅ Stored on device (`AsyncStorage`); Share opens the OS share sheet with the actual file |
+| Playback speed / Loop | ✅ 0.25×–2×, loop toggle, defaults remembered |
+| Subscriptions | ✅ **Albums** tab — each gallery album/folder acts like a channel ("View album", Play all, Shuffle) |
+| You / Library | ✅ History (with Clear), Watch later, Liked videos, stats, settings |
+| Search | ✅ Searches titles, filenames and album names |
+
+| Parents area (PIN) | ✅ 4–6 digit PIN stored as a salted hash in the Keychain/Keystore, auto-locks after 10 min or when the app is backgrounded, exponential cooldown after 5 wrong guesses |
+| **Search YouTube & download** (parents only) | ✅ On-device via [youtubei.js](https://github.com/LuanRT/YouTube.js) — no server, no API key. Restricted Mode toggle. Downloads are saved inside the app with real titles/thumbnails and appear in the kids' feed under the channel name |
+| Kids mode | ✅ Once a PIN exists, kids only see parent-approved downloads; a parent switch re-enables the phone's camera roll |
+
+Everything stays on the phone — no accounts, no analytics. The only network use is the parents' YouTube search/download.
+
+### About YouTube downloads
+
+- **Quality is 360p** (the only format YouTube serves as a single audio+video file; higher qualities are split streams that can't be merged on a phone without ffmpeg). Roughly 100–150 MB per hour of video.
+- Regular videos download through YouTube's Android VR client; "made for kids" videos through the YouTube Kids client, which only covers videos that are in the YouTube Kids catalog. Some kids' uploads can't be downloaded at all — the app says so instead of failing silently.
+- This relies on YouTube's private API and **will break from time to time**; usually `npm update youtubei.js` fixes it.
+- Downloading is against YouTube's terms of service (except your own/Creative Commons videos). Keep it personal and don't submit a build with this feature to the App Store / Play Store — they reject YouTube downloaders.
+
+## Run it on your phone (no Xcode / Android Studio needed)
+
+1. Install **Expo Go** on your phone — [App Store](https://apps.apple.com/app/expo-go/id982107779) · [Google Play](https://play.google.com/store/apps/details?id=host.exp.exponent).
+2. On this Mac:
 
    ```bash
+   cd MeTube
    npm install
-   ```
-
-2. Start the app
-
-   ```bash
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+3. Make sure the phone is on the same Wi-Fi, then scan the QR code shown in the terminal (iPhone: Camera app · Android: the Expo Go app).
+4. Tap **Allow** when MeTube asks for access to your videos.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+If the QR connection is flaky, run `npx expo start --tunnel` instead.
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Build an Android APK (EAS Build, in the cloud)
 
-## Get a fresh project
-
-When you're ready, run:
+`eas.json` already has a `preview` profile that produces an installable `.apk`.
 
 ```bash
-npm run reset-project
+npm install -g eas-cli
+eas login                      # your expo.dev account
+eas init                       # links this folder to a project on expo.dev (adds projectId to app.json)
+eas build -p android --profile preview
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+The build runs on Expo's servers (10–20 min on the free tier). When it finishes, open the link it prints on the phone, download the APK, and allow "install from unknown sources". iOS needs an Apple Developer account: `eas build -p ios --profile preview`.
 
-### Other setup steps
+Local alternatives: `npx expo run:android` (needs Android Studio) / `npx expo run:ios` (needs Xcode).
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Preview in a browser
 
-## Learn more
+```bash
+npm run web
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+A browser has no gallery, so the web build swaps in a few CC0 sample clips purely to show the UI.
+The real app only ever plays files from your phone.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Project layout
 
-## Join the community
+```
+src/app/            expo-router screens
+  _layout.tsx         providers + root stack
+  (tabs)/             Home · Shorts · Albums · You
+  watch.tsx           watch screen (player + up next)
+  search.tsx          kids' local search (+ "Search YouTube (parents)" chip)
+  album/[id].tsx
+  parents/            PIN-gated: dashboard, YouTube search, change/remove PIN
+src/components/     Player (custom controls), ShortItem, VideoCard/VideoRow, Thumbnail, PinPad, ParentGate…
+src/lib/            library scan, downloads (queue + manifest), youtube (youtubei.js), parent (PIN), queue, user data, theme
+metro.config.js     aliases youtubei.js to its single-file React Native bundle
+```
 
-Join our community of developers creating universal apps.
+## Stack
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- [Expo SDK 57](https://docs.expo.dev) + expo-router
+- `expo-video` for playback, `expo-media-library` for reading the gallery, `expo-video-thumbnails` for posters
+- `react-native-gesture-handler` for tap / double-tap / hold / scrub gestures
+- `@react-native-async-storage/async-storage` for history, likes and settings
+- `youtubei.js` for YouTube search/streams, `expo-secure-store` + `expo-crypto` for the parent PIN
+
+MIT licensed — see [LICENSE](LICENSE).

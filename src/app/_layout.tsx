@@ -1,18 +1,61 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect } from 'react';
+import { StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { DownloadsProvider } from '@/lib/downloads';
+import { LibraryProvider } from '@/lib/library';
+import { ParentProvider } from '@/lib/parent';
+import { QueueProvider } from '@/lib/queue';
+import { colors } from '@/lib/theme';
+import { UserDataProvider } from '@/lib/userData';
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+const theme = {
+  ...DarkTheme,
+  colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg, border: colors.border, primary: colors.red, text: colors.text },
+};
+
+export default function RootLayout() {
+  useEffect(() => {
+    // YouTube is portrait-only outside the fullscreen player; the Player unlocks when needed.
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <SafeAreaProvider>
+        <ThemeProvider value={theme}>
+          <UserDataProvider>
+            <ParentProvider>
+              <DownloadsProvider>
+                <LibraryProvider>
+                  <QueueProvider>
+                    <StatusBar style="light" />
+                    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+                      <Stack.Screen name="(tabs)" />
+                      <Stack.Screen name="watch" options={{ animation: 'slide_from_bottom', gestureEnabled: true, gestureDirection: 'vertical' }} />
+                      <Stack.Screen name="search" options={{ animation: 'fade' }} />
+                      <Stack.Screen name="album/[id]" />
+                      <Stack.Screen name="parents" />
+                    </Stack>
+                  </QueueProvider>
+                </LibraryProvider>
+              </DownloadsProvider>
+            </ParentProvider>
+          </UserDataProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+});
