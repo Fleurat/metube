@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
-import { Directions, Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { formatDuration } from '@/lib/format';
 import { absoluteFill, colors } from '@/lib/theme';
@@ -321,19 +321,18 @@ export function Player(props: PlayerProps) {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       })
       .onFinalize(() => setHolding(false));
-    const flingUp = Gesture.Fling()
-      .direction(Directions.UP)
+    // Vertical swipe as a pan (not a fling): a slow drag counts too, like YouTube's
+    // "drag up for more videos / drag down to minimise". Needs 16 px of vertical
+    // travel to start, gives up if the finger moves mostly sideways.
+    const vSwipe = Gesture.Pan()
+      .activeOffsetY([-16, 16])
+      .failOffsetX([-28, 28])
       .runOnJS(true)
-      .onEnd((_e, success) => {
-        if (success) onSwipeUp?.();
+      .onEnd((e) => {
+        if (e.translationY < -48 || e.velocityY < -600) onSwipeUp?.();
+        else if (e.translationY > 48 || e.velocityY > 600) onSwipeDown?.();
       });
-    const flingDown = Gesture.Fling()
-      .direction(Directions.DOWN)
-      .runOnJS(true)
-      .onEnd((_e, success) => {
-        if (success) onSwipeDown?.();
-      });
-    return Gesture.Simultaneous(longPress, Gesture.Exclusive(flingUp, flingDown, doubleTap, singleTap));
+    return Gesture.Simultaneous(longPress, Gesture.Exclusive(vSwipe, doubleTap, singleTap));
   }, [onSingleTap, onDoubleTap, player, onSwipeUp, onSwipeDown]);
 
   // ----- seek bar -------------------------------------------------------------

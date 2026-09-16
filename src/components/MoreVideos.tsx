@@ -2,7 +2,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Directions, Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { formatRelativeDate, formatViews, shuffle } from '@/lib/format';
 import { useLibrary } from '@/lib/library';
@@ -67,13 +67,15 @@ export function MoreVideos({ current, upNext, width, height, insets, onJump, onS
   const cardWidth = landscape ? Math.min(440, Math.round(width * 0.42)) : Math.round(width * 0.8);
   const gap = 16;
 
+  // Drag down anywhere on the sheet to dismiss; sideways movement is left to the carousels.
   const swipeDown = useMemo(
     () =>
-      Gesture.Fling()
-        .direction(Directions.DOWN)
+      Gesture.Pan()
+        .activeOffsetY(16)
+        .failOffsetX([-28, 28])
         .runOnJS(true)
-        .onEnd((_e, ok) => {
-          if (ok) onClose();
+        .onEnd((e) => {
+          if (e.translationY > 48 || e.velocityY > 600) onClose();
         }),
     [onClose],
   );
