@@ -7,6 +7,7 @@ import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { PlaylistPickerProvider } from '@/components/PlaylistPicker';
 import { DownloadsProvider } from '@/lib/downloads';
 import { LibraryProvider } from '@/lib/library';
 import { ParentProvider } from '@/lib/parent';
@@ -37,15 +38,18 @@ export default function RootLayout() {
               <DownloadsProvider>
                 <LibraryProvider>
                   <QueueProvider>
+                   <PlaylistPickerProvider>
                     <StatusBar style="light" />
                     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
                       <Stack.Screen name="(tabs)" />
                       <Stack.Screen name="watch" options={{ animation: 'slide_from_bottom', gestureEnabled: true, gestureDirection: 'vertical' }} />
                       <Stack.Screen name="search" options={{ animation: 'fade' }} />
-                      <Stack.Screen name="album/[id]" />
+                      <Stack.Screen name="channel/[id]" />
+                      <Stack.Screen name="playlist/[id]" />
                       <Stack.Screen name="downloads" />
                       <Stack.Screen name="pin" options={{ animation: 'fade' }} />
                     </Stack>
+                   </PlaylistPickerProvider>
                   </QueueProvider>
                 </LibraryProvider>
               </DownloadsProvider>

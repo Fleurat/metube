@@ -18,11 +18,13 @@ type Props = {
   active?: boolean;
   /** Override tap behaviour (e.g. jump within the current queue) */
   onPress?: () => void;
+  /** Override the ⋮ menu (e.g. playlist-specific actions) */
+  onMenu?: () => void;
   subtitle?: string;
 };
 
 /** Compact row with a small thumbnail — used for Up next, search and library lists. */
-export const VideoRow = memo(function VideoRow({ video, list, active, onPress, subtitle }: Props) {
+export const VideoRow = memo(function VideoRow({ video, list, active, onPress, onMenu, subtitle }: Props) {
   const { openVideo, actionsFor } = useVideoActions();
   const user = useUserData();
   const [menu, setMenu] = useState(false);
@@ -33,7 +35,7 @@ export const VideoRow = memo(function VideoRow({ video, list, active, onPress, s
   return (
     <Pressable
       onPress={onPress ?? (() => openVideo(video, list))}
-      onLongPress={() => setMenu(true)}
+      onLongPress={onMenu ?? (() => setMenu(true))}
       style={({ pressed }) => [styles.row, active && styles.active, pressed && styles.pressed]}>
       <Thumbnail video={video} style={styles.thumb} progress={progress} />
       <View style={styles.textCol}>
@@ -50,10 +52,10 @@ export const VideoRow = memo(function VideoRow({ video, list, active, onPress, s
           </View>
         )}
       </View>
-      <Pressable hitSlop={12} onPress={() => setMenu(true)} style={styles.more}>
+      <Pressable hitSlop={12} onPress={onMenu ?? (() => setMenu(true))} style={styles.more}>
         <MaterialIcons name="more-vert" size={20} color={colors.text} />
       </Pressable>
-      <BottomSheet visible={menu} onClose={() => setMenu(false)} actions={actionsFor(video, list)} />
+      {!onMenu && <BottomSheet visible={menu} onClose={() => setMenu(false)} actions={actionsFor(video, list)} />}
     </Pressable>
   );
 });

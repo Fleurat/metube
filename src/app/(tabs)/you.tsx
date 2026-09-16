@@ -10,6 +10,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { Thumbnail } from '@/components/Thumbnail';
 import { formatTotalDuration } from '@/lib/format';
 import { useLibrary } from '@/lib/library';
+import { useLayout } from '@/lib/useLayout';
 import { useParent } from '@/lib/parent';
 import { colors, radius } from '@/lib/theme';
 import type { LocalVideo } from '@/lib/types';
@@ -34,6 +35,7 @@ function Library() {
   const parent = useParent();
   const router = useRouter();
   const { openVideo } = useVideoActions();
+  const { contentMax } = useLayout();
 
   const history = useMemo(
     () => user.historyList.map((h) => lib.byId.get(h.id)).filter((v): v is LocalVideo => !!v),
@@ -53,7 +55,7 @@ function Library() {
     ]);
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={[styles.content, { maxWidth: contentMax, width: '100%', alignSelf: 'center' }]}>
       <View style={styles.profile}>
         <Avatar name={deviceName} size={64} />
         <View style={{ flex: 1 }}>

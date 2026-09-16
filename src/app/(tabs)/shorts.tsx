@@ -59,6 +59,8 @@ function ShortsFeed() {
   const viewabilityConfig = useMemo(() => ({ itemVisiblePercentThreshold: 60 }), []);
 
   const pageHeight = size.height;
+  // Tablets: keep a phone-shaped column in the middle instead of a stretched 9:16 video.
+  const pageWidth = Math.min(size.width, Math.max(360, Math.round(size.height * 0.62)));
 
   return (
     <View style={styles.root} onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
@@ -70,7 +72,7 @@ function ShortsFeed() {
           renderItem={({ item, index }) => (
             <ShortItem
               video={item}
-              width={size.width}
+              width={pageWidth}
               height={pageHeight}
               isActive={isFocused && index === activeIndex}
               muted={muted}
@@ -92,6 +94,7 @@ function ShortsFeed() {
           maxToRenderPerBatch={2}
           windowSize={3}
           removeClippedSubviews
+          style={{ width: pageWidth, alignSelf: 'center' }}
         />
       )}
 

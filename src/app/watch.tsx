@@ -1,20 +1,25 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import * as NavigationBar from 'expo-navigation-bar';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions } from 'react-native';
+import { BackHandler, FlatList, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
 import { PlaybackSettingsSheet } from '@/components/PlaybackSettingsSheet';
+import { usePlaylistPicker } from '@/components/PlaylistPicker';
 import { Player } from '@/components/Player';
 import { Thumbnail } from '@/components/Thumbnail';
 import { VideoRow } from '@/components/VideoRow';
-import { formatRelativeDate, formatViews, shuffle } from '@/lib/format';
+import { formatDuration, formatRelativeDate, formatViews, shuffle } from '@/lib/format';
 import { useLibrary } from '@/lib/library';
 import { useQueue } from '@/lib/queue';
 import { shareVideo } from '@/lib/share';
 import { absoluteFill, colors, radius } from '@/lib/theme';
 import type { LocalVideo } from '@/lib/types';
+import { useLayout } from '@/lib/useLayout';
 import { useSafeBack } from '@/lib/useVideoActions';
 import { useUserData } from '@/lib/userData';
 
@@ -29,7 +34,8 @@ export default function WatchScreen() {
   const router = useRouter();
   const goBack = useSafeBack();
   const isFocused = useIsFocused();
-  const { width, height: screenHeight } = useWindowDimensions();
+  const picker = usePlaylistPicker();
+  const { width, height: screenHeight, splitWatch } = useLayout();
   const insets = useSafeAreaInsets();
 
   // Cold start / deep link: no queue yet, so play through the library in order.
@@ -51,6 +57,8 @@ export default function WatchScreen() {
   const [loop, setLoop] = useState(user.data.settings.loop);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const countdownTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -58,6 +66,41 @@ export default function WatchScreen() {
     // Only when the video changes — recordPlay is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video?.id]);
+
+  // ----- fullscreen: rotate for landscape videos, go immersive, hardware back exits -----
+  const landscapeVideo = !!video && video.width >= video.height;
+  useEffect(() => {
+    if (fullscreen) {
+      ScreenOrientation.lockAsync(landscapeVideo ? ScreenOrientation.OrientationLock.LANDSCAPE : ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+      if (Platform.OS === 'android') NavigationBar.setVisibilityAsync('hidden').catch(() => {});
+    } else {
+      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+      if (Platform.OS === 'android') NavigationBar.setVisibilityAsync('visible').catch(() => {});
+    }
+  }, [fullscreen, landscapeVideo]);
+
+  useEffect(
+    () => () => {
+      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+      if (Platform.OS === 'android') NavigationBar.setVisibilityAsync('visible').catch(() => {});
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (moreOpen) setMoreOpen(false);
+      else setFullscreen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [fullscreen, moreOpen]);
+
+  const toggleFullscreen = useCallback(() => {
+    setMoreOpen(false);
+    setFullscreen((f) => !f);
+  }, []);
 
   const clearCountdown = useCallback(() => {
     if (countdownTimer.current) clearInterval(countdownTimer.current);
@@ -100,14 +143,34 @@ export default function WatchScreen() {
     [video, user],
   );
 
+  const onSwipeUp = useCallback(() => {
+    if (fullscreen) setMoreOpen(true);
+    else setFullscreen(true);
+  }, [fullscreen]);
+
+  const onSwipeDown = useCallback(() => {
+    if (fullscreen) {
+      if (moreOpen) setMoreOpen(false);
+      else setFullscreen(false);
+    } else {
+      goBack();
+    }
+  }, [fullscreen, moreOpen, goBack]);
+
+  const jumpTo = useCallback(
+    (vid: string) => {
+      clearCountdown();
+      setMoreOpen(false);
+      queue.jumpTo(vid);
+    },
+    [clearCountdown, queue],
+  );
+
   const upNext = useMemo(
     () => queue.upNext.map((vid) => lib.byId.get(vid)).filter((v): v is LocalVideo => !!v).slice(0, MAX_UP_NEXT),
     [queue.upNext, lib.byId],
   );
-  const queueVideos = useMemo(
-    () => queue.ids.map((vid) => lib.byId.get(vid)).filter((v): v is LocalVideo => !!v),
-    [queue.ids, lib.byId],
-  );
+  const queueVideos = useMemo(() => queue.ids.map((vid) => lib.byId.get(vid)).filter((v): v is LocalVideo => !!v), [queue.ids, lib.byId]);
   const nextVideo = upNext[0];
 
   if (!video) {
@@ -121,15 +184,22 @@ export default function WatchScreen() {
     );
   }
 
+  // ----- geometry: the player is absolutely positioned so switching layouts never remounts it -----
   const aspect = video.width > 0 && video.height > 0 ? video.width / video.height : 16 / 9;
-  const playerHeight = Math.min(Math.max(width / aspect, (width * 9) / 16), screenHeight * 0.58);
+  const split = splitWatch && !fullscreen;
+  const sideWidth = split ? Math.min(440, Math.max(340, Math.round(width * 0.36))) : 0;
+  const mainWidth = width - sideWidth;
+  const playerWidth = fullscreen ? width : mainWidth;
+  const playerHeight = fullscreen ? screenHeight : Math.min(Math.max(playerWidth / aspect, (playerWidth * 9) / 16), screenHeight * (split ? 0.7 : 0.58));
+  const playerTop = fullscreen ? 0 : insets.top;
+
   const history = user.historyFor(video.id);
   const liked = user.isLiked(video.id);
   const disliked = user.isDisliked(video.id);
-  const saved = user.isWatchLater(video.id);
-  const album = lib.albums.find((a) => a.id === (video.albumId ?? '__default__'));
+  const saved = user.isWatchLater(video.id) || user.playlistsWith(video.id).size > 0;
+  const channel = lib.albums.find((a) => a.id === video.albumId);
 
-  const header = (
+  const details = (
     <View>
       <View style={styles.details}>
         <Text style={styles.title}>{video.title}</Text>
@@ -140,18 +210,16 @@ export default function WatchScreen() {
         </Text>
       </View>
 
-      <Pressable
-        style={styles.channel}
-        onPress={() => album && router.push({ pathname: '/album/[id]', params: { id: album.id } })}>
+      <Pressable style={styles.channel} onPress={() => channel && router.push({ pathname: '/channel/[id]', params: { id: channel.id } })}>
         <Avatar name={video.albumName} size={36} />
         <View style={{ flex: 1 }}>
           <Text style={styles.channelName} numberOfLines={1}>
             {video.albumName}
           </Text>
-          <Text style={styles.channelMeta}>{album ? `${album.assetCount} videos` : ''}</Text>
+          <Text style={styles.channelMeta}>{channel ? `${channel.assetCount} videos` : ''}</Text>
         </View>
         <View style={styles.subscribe}>
-          <Text style={styles.subscribeText}>View album</Text>
+          <Text style={styles.subscribeText}>View channel</Text>
         </View>
       </Pressable>
 
@@ -167,26 +235,23 @@ export default function WatchScreen() {
           </Pressable>
         </View>
         <ActionChip icon="share" label="Share" onPress={() => shareVideo(video)} />
+        <ActionChip icon={saved ? 'bookmark' : 'bookmark-border'} label={saved ? 'Saved' : 'Save'} active={saved} onPress={() => picker.open(video.id)} />
         <ActionChip icon="repeat" label="Loop" active={loop} onPress={() => setLoop((l) => !l)} />
         <ActionChip icon="shuffle" label="Shuffle" onPress={queue.shuffleRemaining} />
-        <ActionChip icon={saved ? 'bookmark' : 'bookmark-border'} label={saved ? 'Saved' : 'Save'} active={saved} onPress={() => user.toggleWatchLater(video.id)} />
         <ActionChip icon="slow-motion-video" label={rate === 1 ? 'Speed' : `${rate}x`} onPress={() => setSettingsOpen(true)} />
       </ScrollView>
+    </View>
+  );
 
-      <View style={styles.upNextHeader}>
-        <Text style={styles.upNextTitle}>Up next</Text>
-        <Text style={styles.upNextCount}>
-          {queue.index + 1} / {queue.ids.length}
-        </Text>
-        <View style={{ flex: 1 }} />
-        <Text style={styles.autoplayLabel}>Autoplay</Text>
-        <Switch
-          value={user.data.settings.autoplay}
-          onValueChange={(v) => user.updateSettings({ autoplay: v })}
-          trackColor={{ true: colors.like }}
-          style={styles.autoplaySwitch}
-        />
-      </View>
+  const upNextHeader = (
+    <View style={styles.upNextHeader}>
+      <Text style={styles.upNextTitle}>Up next</Text>
+      <Text style={styles.upNextCount}>
+        {queue.index + 1} / {queue.ids.length}
+      </Text>
+      <View style={{ flex: 1 }} />
+      <Text style={styles.autoplayLabel}>Autoplay</Text>
+      <Switch value={user.data.settings.autoplay} onValueChange={(v) => user.updateSettings({ autoplay: v })} trackColor={{ true: colors.like }} style={styles.autoplaySwitch} />
     </View>
   );
 
@@ -194,71 +259,147 @@ export default function WatchScreen() {
     upNext.length === 0 ? (
       <View style={styles.endOfQueue}>
         <Text style={styles.endOfQueueText}>You&apos;ve reached the end of the queue</Text>
-        <Pressable
-          style={styles.endOfQueueButton}
-          onPress={() => queue.start([video.id, ...shuffle(lib.videos.filter((v) => v.id !== video.id)).map((v) => v.id)], video.id)}>
+        <Pressable style={styles.endOfQueueButton} onPress={() => queue.start([video.id, ...shuffle(lib.videos.filter((v) => v.id !== video.id)).map((v) => v.id)], video.id)}>
           <MaterialIcons name="shuffle" size={18} color={colors.bg} />
           <Text style={styles.endOfQueueButtonText}>Shuffle everything</Text>
         </Pressable>
       </View>
     ) : null;
 
+  const renderUpNext = ({ item }: { item: LocalVideo }) => <VideoRow video={item} list={queueVideos} onPress={() => jumpTo(item.id)} />;
+
+  const fsInsets = { top: insets.top, bottom: insets.bottom, left: insets.left, right: insets.right };
+
   return (
     <View style={styles.root}>
-      <View style={{ height: insets.top, backgroundColor: colors.black }} />
-      <Player
-        key={video.id}
-        video={video}
-        width={width}
-        height={playerHeight}
-        rate={rate}
-        loop={loop}
-        getResumeAt={() => user.historyFor(video.id)?.position}
-        hasNext={queue.hasNext}
-        hasPrev={queue.hasPrev}
-        onNext={goNext}
-        onPrev={goPrev}
-        onEnded={onEnded}
-        onBack={goBack}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onProgress={onProgress}
-        active={isFocused}
-        endOverlay={
-          countdown !== null && nextVideo ? (
-            <View style={styles.countdown} pointerEvents="box-none">
-              <Text style={styles.countdownLabel}>Up next in {countdown}</Text>
-              <Pressable style={styles.countdownCard} onPress={goNext}>
-                <Thumbnail video={nextVideo} style={styles.countdownThumb} />
-                <Text style={styles.countdownTitle} numberOfLines={2}>
-                  {nextVideo.title}
-                </Text>
-              </Pressable>
-              <View style={styles.countdownButtons}>
-                <Pressable style={styles.countdownButton} onPress={clearCountdown}>
-                  <Text style={styles.countdownButtonText}>Cancel</Text>
+      {fullscreen && <StatusBar hidden />}
+
+      {/* Content under the player */}
+      {split ? (
+        <View style={[styles.splitRow, { paddingTop: insets.top }]}>
+          <ScrollView style={{ width: mainWidth }} contentContainerStyle={{ paddingTop: playerHeight, paddingBottom: insets.bottom + 24 }}>
+            {details}
+          </ScrollView>
+          <FlatList
+            data={upNext}
+            keyExtractor={(v) => v.id}
+            ListHeaderComponent={upNextHeader}
+            ListFooterComponent={footer}
+            renderItem={renderUpNext}
+            initialNumToRender={8}
+            windowSize={7}
+            style={[styles.sideList, { width: sideWidth }]}
+            contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          />
+        </View>
+      ) : (
+        <FlatList
+          data={upNext}
+          keyExtractor={(v) => v.id}
+          ListHeaderComponent={
+            <View>
+              {details}
+              {upNextHeader}
+            </View>
+          }
+          ListFooterComponent={footer}
+          renderItem={renderUpNext}
+          initialNumToRender={6}
+          windowSize={7}
+          contentContainerStyle={{ paddingTop: insets.top + playerHeight, paddingBottom: insets.bottom + 24 }}
+          style={styles.list}
+        />
+      )}
+
+      {/* The player — absolutely positioned; grows to the full window in fullscreen */}
+      <View style={[styles.playerBox, fullscreen ? styles.playerFullscreen : { top: playerTop, left: 0, width: playerWidth, height: playerHeight }]}>
+        {!fullscreen && <View style={[styles.statusBackdrop, { height: insets.top, top: -insets.top }]} />}
+        <Player
+          key={video.id}
+          video={video}
+          width={playerWidth}
+          height={playerHeight}
+          rate={rate}
+          loop={loop}
+          getResumeAt={() => user.historyFor(video.id)?.position}
+          hasNext={queue.hasNext}
+          hasPrev={queue.hasPrev}
+          onNext={goNext}
+          onPrev={goPrev}
+          onEnded={onEnded}
+          onBack={goBack}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onProgress={onProgress}
+          active={isFocused}
+          fullscreen={fullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          onSwipeUp={onSwipeUp}
+          onSwipeDown={onSwipeDown}
+          insets={fsInsets}
+          fullscreenOverlay={
+            <FullscreenOverlay
+              video={video}
+              liked={liked}
+              disliked={disliked}
+              saved={saved}
+              onLike={() => user.toggleLike(video.id)}
+              onDislike={() => user.toggleDislike(video.id)}
+              onShare={() => shareVideo(video)}
+              onSave={() => picker.open(video.id)}
+              onMore={() => setMoreOpen(true)}
+              insets={fsInsets}
+            />
+          }
+          endOverlay={
+            countdown !== null && nextVideo ? (
+              <View style={styles.countdown} pointerEvents="box-none">
+                <Text style={styles.countdownLabel}>Up next in {countdown}</Text>
+                <Pressable style={styles.countdownCard} onPress={goNext}>
+                  <Thumbnail video={nextVideo} style={styles.countdownThumb} />
+                  <Text style={styles.countdownTitle} numberOfLines={2}>
+                    {nextVideo.title}
+                  </Text>
                 </Pressable>
-                <Pressable style={[styles.countdownButton, styles.countdownPrimary]} onPress={goNext}>
-                  <Text style={[styles.countdownButtonText, { color: colors.bg }]}>Play now</Text>
+                <View style={styles.countdownButtons}>
+                  <Pressable style={styles.countdownButton} onPress={clearCountdown}>
+                    <Text style={styles.countdownButtonText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable style={[styles.countdownButton, styles.countdownPrimary]} onPress={goNext}>
+                    <Text style={[styles.countdownButtonText, { color: colors.bg }]}>Play now</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null
+          }
+        />
+
+        {/* YouTube's "More videos" panel — swipe up in fullscreen */}
+        {fullscreen && moreOpen && (
+          <>
+            <Pressable style={styles.moreBackdrop} onPress={() => setMoreOpen(false)} />
+            <View style={[styles.morePanel, { height: Math.min(Math.round(screenHeight * 0.62), 480), paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
+              <View style={styles.moreHandle} />
+              <View style={styles.moreHeader}>
+                <Text style={styles.moreTitle}>More videos</Text>
+                <Text style={styles.upNextCount}>
+                  {queue.index + 1} / {queue.ids.length}
+                </Text>
+                <View style={{ flex: 1 }} />
+                <Pressable hitSlop={10} onPress={() => setMoreOpen(false)}>
+                  <MaterialIcons name="close" size={24} color={colors.text} />
                 </Pressable>
               </View>
+              <FlatList
+                data={upNext}
+                keyExtractor={(v) => v.id}
+                renderItem={({ item }) => <MoreVideoRow video={item} onPress={() => jumpTo(item.id)} />}
+                ListEmptyComponent={<Text style={styles.moreEmpty}>Nothing left in the queue.</Text>}
+                initialNumToRender={8}
+              />
             </View>
-          ) : null
-        }
-      />
-
-      <FlatList
-        data={upNext}
-        keyExtractor={(v) => v.id}
-        ListHeaderComponent={header}
-        ListFooterComponent={footer}
-        renderItem={({ item }) => (
-          <VideoRow video={item} list={queueVideos} onPress={() => { clearCountdown(); queue.jumpTo(item.id); }} />
+          </>
         )}
-        initialNumToRender={6}
-        windowSize={7}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-        style={styles.list}
-      />
+      </View>
 
       <PlaybackSettingsSheet
         visible={settingsOpen}
@@ -278,17 +419,80 @@ export default function WatchScreen() {
   );
 }
 
-function ActionChip({
-  icon,
-  label,
-  active,
-  onPress,
+/** Title, channel and the like/share rail drawn over the video in fullscreen (YouTube's landscape layout). */
+function FullscreenOverlay({
+  video,
+  liked,
+  disliked,
+  saved,
+  onLike,
+  onDislike,
+  onShare,
+  onSave,
+  onMore,
+  insets,
 }: {
-  icon: React.ComponentProps<typeof MaterialIcons>['name'];
-  label: string;
-  active?: boolean;
-  onPress: () => void;
+  video: LocalVideo;
+  liked: boolean;
+  disliked: boolean;
+  saved: boolean;
+  onLike: () => void;
+  onDislike: () => void;
+  onShare: () => void;
+  onSave: () => void;
+  onMore: () => void;
+  insets: { top: number; bottom: number; left: number; right: number };
 }) {
+  return (
+    <>
+      <View style={[styles.fsTitleBlock, { top: 10 + insets.top, left: 56 + insets.left, right: 120 + insets.right }]} pointerEvents="none">
+        <Text style={styles.fsTitle} numberOfLines={1}>
+          {video.title}
+        </Text>
+        <Text style={styles.fsChannel} numberOfLines={1}>
+          {video.albumName} • {formatDuration(video.duration)}
+        </Text>
+      </View>
+      <View style={[styles.fsRail, { right: 10 + insets.right }]} pointerEvents="box-none">
+        <RailButton icon={liked ? 'thumb-up' : 'thumb-up-off-alt'} label="Like" onPress={onLike} />
+        <RailButton icon={disliked ? 'thumb-down' : 'thumb-down-off-alt'} label="Dislike" onPress={onDislike} />
+        <RailButton icon="share" label="Share" onPress={onShare} />
+        <RailButton icon={saved ? 'bookmark' : 'bookmark-border'} label="Save" onPress={onSave} />
+      </View>
+      <Pressable onPress={onMore} style={[styles.morePill, { bottom: 56 + insets.bottom }]}>
+        <MaterialIcons name="keyboard-arrow-up" size={18} color={colors.white} />
+        <Text style={styles.morePillText}>More videos</Text>
+      </Pressable>
+    </>
+  );
+}
+
+function RailButton({ icon, label, onPress }: { icon: React.ComponentProps<typeof MaterialIcons>['name']; label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={styles.railButton} hitSlop={6}>
+      <MaterialIcons name={icon} size={24} color={colors.white} />
+      <Text style={styles.railLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function MoreVideoRow({ video, onPress }: { video: LocalVideo; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.moreRow, pressed && { opacity: 0.7 }]}>
+      <Thumbnail video={video} style={styles.moreThumb} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.moreRowTitle} numberOfLines={2}>
+          {video.title}
+        </Text>
+        <Text style={styles.moreRowMeta} numberOfLines={1}>
+          {video.albumName}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function ActionChip({ icon, label, active, onPress }: { icon: React.ComponentProps<typeof MaterialIcons>['name']; label: string; active?: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={[styles.chip, active && styles.chipActive]}>
       <MaterialIcons name={icon} size={20} color={active ? colors.bg : colors.text} />
@@ -304,6 +508,11 @@ const styles = StyleSheet.create({
   missingButton: { backgroundColor: colors.text, borderRadius: radius.pill, paddingHorizontal: 18, paddingVertical: 8 },
   missingButtonText: { color: colors.bg, fontWeight: '600' },
   list: { flex: 1 },
+  splitRow: { flex: 1, flexDirection: 'row' },
+  sideList: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border },
+  playerBox: { position: 'absolute', backgroundColor: colors.black },
+  playerFullscreen: { ...absoluteFill, zIndex: 10 },
+  statusBackdrop: { position: 'absolute', left: 0, right: 0, backgroundColor: colors.black },
   details: { paddingHorizontal: 12, paddingTop: 12 },
   title: { color: colors.text, fontSize: 17, fontWeight: '600', lineHeight: 23 },
   meta: { color: colors.textSecondary, fontSize: 12, marginTop: 6 },
@@ -338,4 +547,23 @@ const styles = StyleSheet.create({
   countdownButton: { backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 8 },
   countdownPrimary: { backgroundColor: colors.white },
   countdownButtonText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+  // fullscreen overlay
+  fsTitleBlock: { position: 'absolute' },
+  fsTitle: { color: colors.white, fontSize: 15, fontWeight: '600' },
+  fsChannel: { color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 2 },
+  fsRail: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center', gap: 16 },
+  railButton: { alignItems: 'center', gap: 2, width: 56 },
+  railLabel: { color: colors.white, fontSize: 11, fontWeight: '500' },
+  morePill: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
+  morePillText: { color: colors.white, fontSize: 12, fontWeight: '600' },
+  moreBackdrop: { ...absoluteFill, backgroundColor: 'rgba(0,0,0,0.35)' },
+  morePanel: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingTop: 8 },
+  moreHandle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: colors.textTertiary, marginBottom: 6 },
+  moreHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 8 },
+  moreTitle: { color: colors.text, fontSize: 16, fontWeight: '600' },
+  moreEmpty: { color: colors.textSecondary, fontSize: 13, padding: 16 },
+  moreRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 6 },
+  moreThumb: { width: 140, borderRadius: 8 },
+  moreRowTitle: { color: colors.text, fontSize: 14, fontWeight: '500', lineHeight: 19 },
+  moreRowMeta: { color: colors.textSecondary, fontSize: 12, marginTop: 3 },
 });

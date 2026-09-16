@@ -7,21 +7,23 @@ import { Header } from '@/components/Header';
 import { VideoRow } from '@/components/VideoRow';
 import { formatTotalDuration, shuffle } from '@/lib/format';
 import { useLibrary } from '@/lib/library';
+import { useLayout } from '@/lib/useLayout';
 import { colors, radius } from '@/lib/theme';
 import { useVideoActions } from '@/lib/useVideoActions';
 
-export default function AlbumScreen() {
+export default function ChannelScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const lib = useLibrary();
   const { openVideo } = useVideoActions();
+  const { contentMax } = useLayout();
   const album = lib.albums.find((a) => a.id === id);
 
   if (!album) {
     return (
       <View style={styles.root}>
-        <Header title="Album" showBack />
+        <Header title="Channel" showBack />
         <View style={styles.empty}>
-          <Text style={styles.emptyText}>This album is empty or no longer exists.</Text>
+          <Text style={styles.emptyText}>This channel has no videos on the phone any more.</Text>
         </View>
       </View>
     );
@@ -60,7 +62,7 @@ export default function AlbumScreen() {
         renderItem={({ item }) => <VideoRow video={item} list={album.videos} />}
         initialNumToRender={8}
         windowSize={7}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { maxWidth: contentMax, width: '100%', alignSelf: 'center' }]}
       />
     </View>
   );

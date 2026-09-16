@@ -9,14 +9,17 @@ Built with [Expo](https://expo.dev) / React Native, runs on iPhone and Android f
 | YouTube feature | MeTube |
 | --- | --- |
 | Home feed with thumbnails, durations, "views • date" | ✅ Lists the MeTube folder, real YouTube titles/channels/thumbnails for downloads, filter chips (Recently added, Most watched, Unwatched, Shuffle, Under 1 min, Over 10 min, Portrait, per channel) |
-| Watch screen | ✅ Custom YouTube-style controls: tap to show/hide, **double-tap left/right to skip ±10 s** (accumulates "20 seconds"…), **hold to play at 2×**, red scrub bar with drag preview, time readout, fullscreen (rotates to landscape), Picture-in-Picture |
+| Watch screen | ✅ Custom YouTube-style controls: tap to show/hide, **double-tap left/right to skip ±10 s** (accumulates "20 seconds"…), **hold to play at 2×**, red scrub bar with drag preview, time readout, Picture-in-Picture. **Swipe up on the player = fullscreen, swipe down = minimize** |
+| Fullscreen | ✅ Custom YouTube fullscreen (rotates to landscape for landscape videos, immersive): title + channel, Like / Dislike / Share / Save rail, **swipe up for the "More videos" panel**, swipe down or hardware back to exit |
 | Previous / next video | ✅ Centre ⏮ ⏯ ⏭ buttons walk the queue (the list you opened the video from) |
 | Up next + Autoplay | ✅ Queue list with "Now playing" marker, autoplay toggle, 5-second **"Up next in…"** end screen with Cancel / Play now |
 | Shorts | ✅ Full-screen vertical pager in **random order — swipe up for the next random video**, swipe down for the previous, tap to pause, double-tap to like, like/dislike/share rail, reshuffle button |
 | Resume where you left off | ✅ Red progress bar on thumbnails, resumes on reopen, "views" = your own play count |
 | Like / Dislike / Save / Share | ✅ Stored on device (`AsyncStorage`); Share opens the OS share sheet with the actual file |
 | Playback speed / Loop | ✅ 0.25×–2×, loop toggle, defaults remembered |
-| Subscriptions | ✅ **Albums** tab — each YouTube channel acts like a channel page ("View album", Play all, Shuffle) |
+| Playlists | ✅ **Playlists** tab: Watch later, Liked videos, and your own playlists (create, rename, delete, reorder, "Save video to…" picker from every ⋮ menu and the Save button) |
+| Channels | ✅ Each YouTube channel has a page (View channel, Play all, Shuffle) |
+| Tablets / iPad | ✅ Responsive: 2–3 column feed, watch screen with Up next in a side column, centred Shorts, capped list widths |
 | You / Library | ✅ History (with Clear), Watch later, Liked videos, stats, settings |
 | Search | ✅ **YouTube** search + one-tap **Download** (on-device via youtubei.js, 360p MP4), plus a "Downloaded" chip that searches the folder |
 | Parental control | ✅ Optional. Switch it on in the You tab → set a 4–6 digit PIN (stored hashed in the Keychain/Keystore). While on, YouTube search, downloads, deleting and search settings need the PIN; unlock lasts 10 min and ends when the app goes to background. Off = everyone can search and download. |

@@ -16,10 +16,12 @@ type Props = {
   video: LocalVideo;
   /** The list this card belongs to — becomes the playback queue */
   list: LocalVideo[];
+  /** Tablet grid: rounded thumbnail inside a padded cell instead of an edge-to-edge card */
+  grid?: boolean;
 };
 
-/** Full-width feed card, like the YouTube home tab. */
-export const VideoCard = memo(function VideoCard({ video, list }: Props) {
+/** Feed card, like the YouTube home tab (edge-to-edge on phones, grid cells on tablets). */
+export const VideoCard = memo(function VideoCard({ video, list, grid }: Props) {
   const { openVideo, actionsFor } = useVideoActions();
   const user = useUserData();
   const [menu, setMenu] = useState(false);
@@ -30,9 +32,9 @@ export const VideoCard = memo(function VideoCard({ video, list }: Props) {
     .join(' • ');
 
   return (
-    <Pressable onPress={() => openVideo(video, list)} onLongPress={() => setMenu(true)} style={styles.card}>
-      <Thumbnail video={video} rounded={false} progress={progress} style={styles.thumb} />
-      <View style={styles.info}>
+    <Pressable onPress={() => openVideo(video, list)} onLongPress={() => setMenu(true)} style={[styles.card, grid && styles.cardGrid]}>
+      <Thumbnail video={video} rounded={!!grid} progress={progress} style={styles.thumb} />
+      <View style={[styles.info, grid && styles.infoGrid]}>
         <Avatar name={video.albumName} />
         <View style={styles.textCol}>
           <Text style={styles.title} numberOfLines={2}>
@@ -53,8 +55,10 @@ export const VideoCard = memo(function VideoCard({ video, list }: Props) {
 
 const styles = StyleSheet.create({
   card: { marginBottom: 16 },
+  cardGrid: { flex: 1, marginBottom: 20 },
   thumb: { width: '100%' },
   info: { flexDirection: 'row', paddingHorizontal: 12, paddingTop: 12, gap: 12 },
+  infoGrid: { paddingHorizontal: 4 },
   textCol: { flex: 1 },
   title: { color: colors.text, fontSize: 15, fontWeight: '500', lineHeight: 20 },
   meta: { color: colors.textSecondary, fontSize: 12, marginTop: 4 },

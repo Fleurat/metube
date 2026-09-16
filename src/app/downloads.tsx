@@ -12,6 +12,7 @@ import { useDownloads } from '@/lib/downloads';
 import { formatDuration, formatRelativeDate } from '@/lib/format';
 import { useLibrary } from '@/lib/library';
 import { useParent } from '@/lib/parent';
+import { useLayout } from '@/lib/useLayout';
 import { colors, radius } from '@/lib/theme';
 import type { LocalVideo } from '@/lib/types';
 import { useVideoActions } from '@/lib/useVideoActions';
@@ -41,6 +42,7 @@ function Manager() {
   const lib = useLibrary();
   const dl = useDownloads();
   const { openVideo } = useVideoActions();
+  const { contentMax } = useLayout();
   const [menuFor, setMenuFor] = useState<LocalVideo | null>(null);
 
   // Any visit keeps the unlock alive; leaving the phone idle still locks after the timeout.
@@ -75,7 +77,7 @@ function Manager() {
           )
         }
       />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { maxWidth: contentMax, width: '100%', alignSelf: 'center' }]}>
         <Pressable style={styles.searchBar} onPress={() => router.push('/search')}>
           <MaterialIcons name="search" size={22} color={colors.textSecondary} />
           <Text style={styles.searchText}>Search YouTube to download…</Text>

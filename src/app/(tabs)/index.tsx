@@ -9,6 +9,7 @@ import { shuffle } from '@/lib/format';
 import { useLibrary } from '@/lib/library';
 import { colors } from '@/lib/theme';
 import type { LocalVideo } from '@/lib/types';
+import { useLayout } from '@/lib/useLayout';
 import { useUserData } from '@/lib/userData';
 
 const BASE_CHIPS: Chip[] = [
@@ -36,6 +37,7 @@ export default function HomeScreen() {
 function Feed() {
   const lib = useLibrary();
   const user = useUserData();
+  const { columns } = useLayout();
   const [chip, setChip] = useState('all');
   const [shuffleSeed, setShuffleSeed] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
@@ -86,9 +88,12 @@ function Feed() {
 
   return (
     <FlatList
+      key={columns}
+      numColumns={columns}
+      columnWrapperStyle={columns > 1 ? styles.gridRow : undefined}
       data={videos}
       keyExtractor={(v) => v.id}
-      renderItem={({ item }) => <VideoCard video={item} list={videos} />}
+      renderItem={({ item }) => <VideoCard video={item} list={videos} grid={columns > 1} />}
       ListHeaderComponent={<Chips chips={chips} selected={chip} onSelect={onSelectChip} />}
       ListEmptyComponent={
         <View style={styles.empty}>
@@ -100,7 +105,7 @@ function Feed() {
       maxToRenderPerBatch={4}
       windowSize={7}
       removeClippedSubviews
-      contentContainerStyle={styles.list}
+      contentContainerStyle={[styles.list, columns > 1 && styles.listGrid]}
     />
   );
 }
@@ -108,6 +113,8 @@ function Feed() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   list: { paddingBottom: 24 },
+  listGrid: { paddingHorizontal: 8 },
+  gridRow: { gap: 16, paddingHorizontal: 8 },
   empty: { padding: 40, alignItems: 'center' },
   emptyText: { color: colors.textSecondary },
 });

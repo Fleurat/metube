@@ -9,6 +9,7 @@ import { VideoRow } from '@/components/VideoRow';
 import { YtResultRow } from '@/components/YtResultRow';
 import { useDownloads } from '@/lib/downloads';
 import { useLibrary } from '@/lib/library';
+import { useLayout } from '@/lib/useLayout';
 import { useParent } from '@/lib/parent';
 import { colors, radius } from '@/lib/theme';
 import { useSafeBack } from '@/lib/useVideoActions';
@@ -25,6 +26,7 @@ export default function SearchScreen() {
   const goBack = useSafeBack();
   const insets = useSafeAreaInsets();
   const parent = useParent();
+  const { contentMax } = useLayout();
   const { mode: initialMode } = useLocalSearchParams<{ mode?: Mode }>();
   const [mode, setMode] = useState<Mode>(initialMode === 'local' ? 'local' : 'youtube');
   const [query, setQuery] = useState('');
@@ -35,6 +37,7 @@ export default function SearchScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
+     <View style={[styles.column, { maxWidth: contentMax }]}>
       <View style={styles.bar}>
         <Pressable hitSlop={10} onPress={goBack} style={styles.icon}>
           <MaterialIcons name="arrow-back" size={24} color={colors.text} />
@@ -82,6 +85,7 @@ export default function SearchScreen() {
       ) : (
         <LocalResults query={query} />
       )}
+     </View>
     </View>
   );
 }
@@ -257,6 +261,7 @@ function LocalResults({ query }: { query: string }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  column: { flex: 1, width: '100%', alignSelf: 'center' },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, height: 56, gap: 4 },
   icon: { padding: 6 },
   inputWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surfaceHigh, borderRadius: radius.pill, height: 40, paddingHorizontal: 12, gap: 8 },

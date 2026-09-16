@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { DEFAULT_SETTINGS, type HistoryEntry, type PlaybackSettings, type UserData } from './types';
+import { DEFAULT_SETTINGS, type HistoryEntry, type PlaybackSettings, type Playlist, type UserData } from './types';
 
 const STORAGE_KEY = 'metube.userdata.v1';
 
@@ -10,6 +10,7 @@ const EMPTY: UserData = {
   liked: [],
   disliked: [],
   watchLater: [],
+  playlists: [],
   settings: DEFAULT_SETTINGS,
 };
 
@@ -30,6 +31,15 @@ type UserDataApi = {
   historyFor: (id: string) => HistoryEntry | undefined;
   /** Sorted newest first */
   historyList: HistoryEntry[];
+  // Playlists
+  createPlaylist: (name: string, videoIds?: string[]) => string;
+  renamePlaylist: (id: string, name: string) => void;
+  deletePlaylist: (id: string) => void;
+  /** Adds (or removes, if present) a video to a playlist */
+  togglePlaylistVideo: (playlistId: string, videoId: string) => void;
+  /** Moves a video one step up (-1) or down (+1) inside a playlist */
+  movePlaylistVideo: (playlistId: string, videoId: string, direction: -1 | 1) => void;
+  playlistsWith: (videoId: string) => Set<string>;
 };
 
 const UserDataContext = createContext<UserDataApi | null>(null);
@@ -55,6 +65,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
             liked: parsed.liked ?? [],
             disliked: parsed.disliked ?? [],
             watchLater: parsed.watchLater ?? [],
+            playlists: parsed.playlists ?? [],
             settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
           });
         }
@@ -156,6 +167,46 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     setData((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
   }, []);
 
+  const createPlaylist = useCallback((name: string, videoIds: string[] = []) => {
+    const id = `pl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const now = Date.now();
+    const playlist: Playlist = { id, name: name.trim() || 'New playlist', videoIds: Array.from(new Set(videoIds)), createdAt: now, updatedAt: now };
+    setData((d) => ({ ...d, playlists: [playlist, ...d.playlists] }));
+    return id;
+  }, []);
+
+  const patchPlaylist = useCallback((id: string, fn: (p: Playlist) => Playlist) => {
+    setData((d) => ({ ...d, playlists: d.playlists.map((p) => (p.id === id ? { ...fn(p), updatedAt: Date.now() } : p)) }));
+  }, []);
+
+  const renamePlaylist = useCallback((id: string, name: string) => patchPlaylist(id, (p) => ({ ...p, name: name.trim() || p.name })), [patchPlaylist]);
+
+  const deletePlaylist = useCallback((id: string) => {
+    setData((d) => ({ ...d, playlists: d.playlists.filter((p) => p.id !== id) }));
+  }, []);
+
+  const togglePlaylistVideo = useCallback(
+    (playlistId: string, videoId: string) =>
+      patchPlaylist(playlistId, (p) => ({
+        ...p,
+        videoIds: p.videoIds.includes(videoId) ? p.videoIds.filter((v) => v !== videoId) : [...p.videoIds, videoId],
+      })),
+    [patchPlaylist],
+  );
+
+  const movePlaylistVideo = useCallback(
+    (playlistId: string, videoId: string, direction: -1 | 1) =>
+      patchPlaylist(playlistId, (p) => {
+        const from = p.videoIds.indexOf(videoId);
+        const to = from + direction;
+        if (from === -1 || to < 0 || to >= p.videoIds.length) return p;
+        const ids = p.videoIds.slice();
+        [ids[from], ids[to]] = [ids[to], ids[from]];
+        return { ...p, videoIds: ids };
+      }),
+    [patchPlaylist],
+  );
+
   const historyList = useMemo(
     () => Object.values(data.history).sort((a, b) => b.watchedAt - a.watchedAt),
     [data.history],
@@ -178,8 +229,14 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       isWatchLater: (id) => data.watchLater.includes(id),
       historyFor: (id) => data.history[id],
       historyList,
+      createPlaylist,
+      renamePlaylist,
+      deletePlaylist,
+      togglePlaylistVideo,
+      movePlaylistVideo,
+      playlistsWith: (videoId) => new Set(data.playlists.filter((p) => p.videoIds.includes(videoId)).map((p) => p.id)),
     }),
-    [data, ready, historyList, recordPlay, savePosition, removeFromHistory, clearHistory, toggleLike, toggleDislike, toggleWatchLater, updateSettings],
+    [data, ready, historyList, recordPlay, savePosition, removeFromHistory, clearHistory, toggleLike, toggleDislike, toggleWatchLater, updateSettings, createPlaylist, renamePlaylist, deletePlaylist, togglePlaylistVideo, movePlaylistVideo],
   );
 
   return <UserDataContext.Provider value={api}>{children}</UserDataContext.Provider>;

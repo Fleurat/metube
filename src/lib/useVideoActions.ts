@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react';
 import { Alert } from 'react-native';
 
 import type { SheetAction } from '@/components/BottomSheet';
+import { usePlaylistPicker } from '@/components/PlaylistPicker';
 
 import { useLibrary } from './library';
 import { useParent } from './parent';
@@ -30,6 +31,7 @@ export function useVideoActions() {
   const user = useUserData();
   const lib = useLibrary();
   const parent = useParent();
+  const picker = usePlaylistPicker();
   // Deleting is a parent action while parental control is on.
   const canDelete = !parent.hasPin || parent.unlocked;
 
@@ -63,10 +65,11 @@ export function useVideoActions() {
       {
         key: 'later',
         label: user.isWatchLater(video.id) ? 'Remove from Watch later' : 'Save to Watch later',
-        icon: user.isWatchLater(video.id) ? 'bookmark' : 'bookmark-border',
+        icon: user.isWatchLater(video.id) ? 'watch-later' : 'schedule',
         active: user.isWatchLater(video.id),
         onPress: () => user.toggleWatchLater(video.id),
       },
+      { key: 'playlist', label: 'Save to playlist', icon: 'playlist-add', onPress: () => picker.open(video.id) },
       {
         key: 'like',
         label: user.isLiked(video.id) ? 'Unlike' : 'Like',
@@ -80,7 +83,7 @@ export function useVideoActions() {
         : []),
       ...(canDelete ? [{ key: 'delete', label: 'Delete from phone', icon: 'delete-outline' as const, onPress: () => confirmDelete(video) }] : []),
     ],
-    [openVideo, queue, user, canDelete, confirmDelete],
+    [openVideo, queue, user, canDelete, confirmDelete, picker],
   );
 
   return useMemo(() => ({ openVideo, actionsFor }), [openVideo, actionsFor]);

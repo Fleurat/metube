@@ -87,11 +87,22 @@ export type PlaybackSettings = {
   safeSearch: boolean;
 };
 
+/** A user-made playlist. Built-in lists (Watch later, Liked) are derived, not stored here. */
+export type Playlist = {
+  id: string;
+  name: string;
+  /** Video ids in play order */
+  videoIds: string[];
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type UserData = {
   history: Record<string, HistoryEntry>;
   liked: string[];
   disliked: string[];
   watchLater: string[];
+  playlists: Playlist[];
   settings: PlaybackSettings;
 };
 

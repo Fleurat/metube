@@ -5,7 +5,7 @@ import { StyleSheet } from 'react-native';
 
 import { colors } from '@/lib/theme';
 
-/** Bottom bar: Home · Shorts · Albums · You — mirroring the YouTube app. */
+/** Bottom bar: Home · Shorts · Playlists · You — mirroring the YouTube app. */
 export default function TabsLayout() {
   return (
     <Tabs
@@ -35,11 +35,11 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="albums"
+        name="playlists"
         options={{
-          title: 'Albums',
+          title: 'Playlists',
           tabBarIcon: ({ focused, color }) => (
-            <MaterialCommunityIcons name={focused ? 'folder-play' : 'folder-play-outline'} size={24} color={color} />
+            <MaterialCommunityIcons name={focused ? 'playlist-play' : 'playlist-play'} size={26} color={color} style={{ opacity: focused ? 1 : 0.7 }} />
           ),
         }}
       />
