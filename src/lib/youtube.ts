@@ -172,9 +172,12 @@ export async function searchYouTube(query: string, safeMode: boolean): Promise<Y
   const yt = await getInnertube(safeMode);
   const search = await yt.search(query, { type: 'video' });
   const out: YtSearchResult[] = [];
+  // The same video can show up in several shelves of one response; keep the first.
+  const seen = new Set<string>();
   for (const node of search.videos) {
     if (!(node instanceof YTNodes.Video)) continue;
-    if (node.is_upcoming) continue;
+    if (node.is_upcoming || seen.has(node.video_id)) continue;
+    seen.add(node.video_id);
     const thumb = node.best_thumbnail?.url ?? node.thumbnails[0]?.url ?? '';
     out.push({
       id: node.video_id,
