@@ -8,6 +8,7 @@ import { BackHandler, FlatList, Platform, Pressable, ScrollView, StyleSheet, Swi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
+import { MoreVideos } from '@/components/MoreVideos';
 import { PlaybackSettingsSheet } from '@/components/PlaybackSettingsSheet';
 import { usePlaylistPicker } from '@/components/PlaylistPicker';
 import { Player } from '@/components/Player';
@@ -373,31 +374,22 @@ export default function WatchScreen() {
           }
         />
 
-        {/* YouTube's "More videos" panel — swipe up in fullscreen */}
+        {/* YouTube's "More videos" sheet — swipe up in fullscreen */}
         {fullscreen && moreOpen && (
-          <>
-            <Pressable style={styles.moreBackdrop} onPress={() => setMoreOpen(false)} />
-            <View style={[styles.morePanel, { height: Math.min(Math.round(screenHeight * 0.62), 480), paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
-              <View style={styles.moreHandle} />
-              <View style={styles.moreHeader}>
-                <Text style={styles.moreTitle}>More videos</Text>
-                <Text style={styles.upNextCount}>
-                  {queue.index + 1} / {queue.ids.length}
-                </Text>
-                <View style={{ flex: 1 }} />
-                <Pressable hitSlop={10} onPress={() => setMoreOpen(false)}>
-                  <MaterialIcons name="close" size={24} color={colors.text} />
-                </Pressable>
-              </View>
-              <FlatList
-                data={upNext}
-                keyExtractor={(v) => v.id}
-                renderItem={({ item }) => <MoreVideoRow video={item} onPress={() => jumpTo(item.id)} />}
-                ListEmptyComponent={<Text style={styles.moreEmpty}>Nothing left in the queue.</Text>}
-                initialNumToRender={8}
-              />
-            </View>
-          </>
+          <MoreVideos
+            current={video}
+            upNext={upNext}
+            width={width}
+            height={screenHeight}
+            insets={fsInsets}
+            onJump={jumpTo}
+            onStartQueue={(list, vid) => {
+              clearCountdown();
+              setMoreOpen(false);
+              queue.start(list.map((v) => v.id), vid);
+            }}
+            onClose={() => setMoreOpen(false)}
+          />
         )}
       </View>
 
@@ -476,22 +468,6 @@ function RailButton({ icon, label, onPress }: { icon: React.ComponentProps<typeo
   );
 }
 
-function MoreVideoRow({ video, onPress }: { video: LocalVideo; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.moreRow, pressed && { opacity: 0.7 }]}>
-      <Thumbnail video={video} style={styles.moreThumb} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.moreRowTitle} numberOfLines={2}>
-          {video.title}
-        </Text>
-        <Text style={styles.moreRowMeta} numberOfLines={1}>
-          {video.albumName}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
 function ActionChip({ icon, label, active, onPress }: { icon: React.ComponentProps<typeof MaterialIcons>['name']; label: string; active?: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={[styles.chip, active && styles.chipActive]}>
@@ -556,14 +532,4 @@ const styles = StyleSheet.create({
   railLabel: { color: colors.white, fontSize: 11, fontWeight: '500' },
   morePill: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
   morePillText: { color: colors.white, fontSize: 12, fontWeight: '600' },
-  moreBackdrop: { ...absoluteFill, backgroundColor: 'rgba(0,0,0,0.35)' },
-  morePanel: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingTop: 8 },
-  moreHandle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: colors.textTertiary, marginBottom: 6 },
-  moreHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 8 },
-  moreTitle: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  moreEmpty: { color: colors.textSecondary, fontSize: 13, padding: 16 },
-  moreRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 6 },
-  moreThumb: { width: 140, borderRadius: 8 },
-  moreRowTitle: { color: colors.text, fontSize: 14, fontWeight: '500', lineHeight: 19 },
-  moreRowMeta: { color: colors.textSecondary, fontSize: 12, marginTop: 3 },
 });
