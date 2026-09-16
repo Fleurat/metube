@@ -1,8 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { DownloadOptionsSheet, formatBytes } from './DownloadOptionsSheet';
 import { useDownloads } from '@/lib/downloads';
 import { useLibrary } from '@/lib/library';
 import { colors, radius } from '@/lib/theme';
@@ -12,6 +13,7 @@ import type { YtSearchResult } from '@/lib/youtube';
 export const YtResultRow = memo(function YtResultRow({ result }: { result: YtSearchResult }) {
   const dl = useDownloads();
   const lib = useLibrary();
+  const [choosing, setChoosing] = useState(false);
   const job = dl.jobFor(result.id);
   const saved = lib.byId.has(`yt:${result.id}`);
   const meta = [result.channel, result.viewsText, result.publishedText].filter(Boolean).join(' • ');
@@ -21,14 +23,25 @@ export const YtResultRow = memo(function YtResultRow({ result }: { result: YtSea
     action = (
       <View style={[styles.button, styles.buttonSaved]}>
         <MaterialIcons name="check" size={18} color={colors.bg} />
-        <Text style={[styles.buttonText, { color: colors.bg }]}>Saved</Text>
+        <Text style={[styles.buttonText, { color: colors.bg }]}>Saved{job?.quality ? ` · ${job.quality}` : ''}</Text>
       </View>
     );
   } else if (job && (job.status === 'queued' || job.status === 'resolving' || job.status === 'downloading')) {
     const pct = job.status === 'downloading' ? Math.round(job.progress * 100) : null;
     action = (
       <Pressable onPress={() => dl.cancel(result.id)} style={[styles.button, styles.buttonBusy]}>
-        {pct === null ? <ActivityIndicator size="small" color={colors.text} /> : <Text style={styles.buttonText}>{pct}%</Text>}
+        {job.merging ? (
+          <>
+            <ActivityIndicator size="small" color={colors.text} />
+            <Text style={styles.buttonText}>Merging…</Text>
+          </>
+        ) : pct === null ? (
+          <ActivityIndicator size="small" color={colors.text} />
+        ) : (
+          <Text style={styles.buttonText}>
+            {job.quality} · {pct}% of {formatBytes(job.totalBytes)}
+          </Text>
+        )}
         <MaterialIcons name="close" size={16} color={colors.textSecondary} />
       </Pressable>
     );
@@ -41,7 +54,7 @@ export const YtResultRow = memo(function YtResultRow({ result }: { result: YtSea
     );
   } else {
     action = (
-      <Pressable onPress={() => dl.enqueue(result)} disabled={result.isLive} style={[styles.button, result.isLive && styles.buttonDisabled]}>
+      <Pressable onPress={() => setChoosing(true)} disabled={result.isLive} style={[styles.button, result.isLive && styles.buttonDisabled]}>
         <MaterialIcons name="download" size={18} color={colors.text} />
         <Text style={styles.buttonText}>{result.isLive ? 'Live' : 'Download'}</Text>
       </Pressable>
@@ -72,6 +85,7 @@ export const YtResultRow = memo(function YtResultRow({ result }: { result: YtSea
         ) : null}
         <View style={styles.actionRow}>{action}</View>
       </View>
+      <DownloadOptionsSheet result={choosing ? result : null} onClose={() => setChoosing(false)} />
     </View>
   );
 });

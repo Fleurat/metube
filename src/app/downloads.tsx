@@ -126,7 +126,7 @@ function Manager() {
         </Section>
 
         <Text style={styles.footer}>
-          Downloads are 360p MP4 files (about 100–150 MB per hour of video), saved in the MeTube folder so you can also see them in the Files app. Downloading from YouTube is for personal, family use.
+          Videos are saved as MP4 (audio-only as M4A) in the MeTube folder, so you can also see them in the Files app. Downloading from YouTube is for personal, family use.
         </Text>
       </ScrollView>
 

@@ -73,6 +73,7 @@ function toLocalVideo(stored: StoredVideo, manifest: Record<string, DownloadedVi
     thumbnailUri: meta && thumbExists(meta.thumbUri) ? meta.thumbUri : undefined,
     source: meta ? 'download' : 'folder',
     youtubeId,
+    mediaType: meta?.mediaType ?? stored.mediaType,
   };
 }
 

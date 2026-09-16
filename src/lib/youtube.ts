@@ -32,19 +32,35 @@ export type YtSearchResult = {
   isLive: boolean;
 };
 
-export type YtStream = {
+/** One deciphered stream URL plus what's needed to fetch a fresh URL when it expires. */
+export type StreamRef = {
+  itag: number;
+  url: string;
+  contentLength: number;
+  mimeType: string;
+  client: Types.InnerTubeClient;
+  width?: number;
+  height?: number;
+  fps?: number;
+  qualityLabel?: string;
+  bitrate?: number;
+};
+
+export type DownloadOption =
+  /** Single MP4 with video+audio (YouTube only offers this at 360p); size may be estimated from the bitrate */
+  | { kind: 'progressive'; label: string; height: number; bytes: number; approx?: boolean; video: StreamRef }
+  /** Separate video + audio streams, merged on the phone */
+  | { kind: 'dash'; label: string; height: number; fps: number; bytes: number; video: StreamRef; audio: StreamRef }
+  /** Audio only (AAC in .m4a) */
+  | { kind: 'audio'; label: string; bytes: number; audio: StreamRef };
+
+export type DownloadOptions = {
   id: string;
   title: string;
   channel: string;
   durationSeconds: number;
-  width: number;
-  height: number;
-  qualityLabel: string;
-  mimeType: string;
-  contentLength: number;
-  url: string;
   thumbnailUrl: string;
-  client: string;
+  options: DownloadOption[];
 };
 
 export class YouTubeUnavailableError extends Error {
@@ -55,9 +71,15 @@ export class YouTubeUnavailableError extends Error {
 }
 
 const IS_WEB = RNPlatform.OS === 'web';
-// ANDROID_VR: regular videos. YTKIDS: "made for kids" content that is in the YouTube Kids catalog.
-// The web-style clients rarely work without a proof-of-origin token but cost one request each to try.
-const CLIENT_ORDER: Types.InnerTubeClient[] = ['ANDROID_VR', 'YTKIDS', 'WEB', 'MWEB', 'TV'];
+/**
+ * Clients to ask, in order. Observed (Sep 2026): IOS and MWEB hand out working
+ * separate video/audio streams (all resolutions up to 1080p, H.264); ANDROID
+ * and MWEB hand out the single 360p file; ANDROID_VR works on many networks
+ * but trips the "not a bot" check on others; the web clients rarely work
+ * without a proof-of-origin token but cost one request each to try.
+ */
+const CLIENT_ORDER: Types.InnerTubeClient[] = ['IOS', 'ANDROID', 'MWEB', 'ANDROID_VR', 'YTKIDS', 'WEB', 'TV'];
+const MAX_HEIGHT = 1080;
 
 // ---------------------------------------------------------------------------
 // Platform shims: evaluator for YouTube's signature/throttling functions, and
@@ -174,16 +196,65 @@ export async function searchYouTube(query: string, safeMode: boolean): Promise<Y
 // Stream resolution
 // ---------------------------------------------------------------------------
 
+type YtFormat = {
+  itag: number;
+  mime_type: string;
+  has_video: boolean;
+  has_audio: boolean;
+  content_length?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  quality_label?: string;
+  bitrate: number;
+  audio_channels?: number;
+  decipher: (player?: unknown) => Promise<string>;
+};
+
+function isH264Mp4(f: YtFormat) {
+  return f.mime_type.startsWith('video/mp4') && /avc1/.test(f.mime_type);
+}
+function isAacMp4(f: YtFormat) {
+  return f.mime_type.startsWith('audio/mp4') && /mp4a/.test(f.mime_type);
+}
+
+async function toRef(f: YtFormat, client: Types.InnerTubeClient, player: unknown): Promise<StreamRef> {
+  return {
+    itag: f.itag,
+    url: await f.decipher(player),
+    contentLength: f.content_length ?? 0,
+    mimeType: f.mime_type,
+    client,
+    width: f.width,
+    height: f.height,
+    fps: f.fps,
+    qualityLabel: f.quality_label,
+    bitrate: f.bitrate,
+  };
+}
+
+/** Prefers the standard stereo 128 kbps AAC track (itag 140); otherwise the best stereo AAC on offer. */
+function pickAudio(formats: YtFormat[]): YtFormat | undefined {
+  const aac = formats.filter((f) => f.has_audio && !f.has_video && isAacMp4(f) && (f.audio_channels ?? 2) <= 2);
+  return aac.find((f) => f.itag === 140) ?? aac.sort((a, b) => b.bitrate - a.bitrate)[0];
+}
+
 /**
- * Finds a downloadable progressive MP4 for the video, trying each client in
- * turn and verifying the URL actually serves bytes (YouTube sometimes returns
- * formats that 403 on fetch).
+ * Lists what can be downloaded for a video: every H.264 resolution up to 1080p
+ * (video + audio merged on the phone), the single-file 360p if YouTube offers
+ * it, and audio only — each with its size. Tries each client in turn; the
+ * first that yields usable streams wins for that category.
  */
-export async function resolveStream(videoId: string, safeMode: boolean): Promise<YtStream> {
+export async function resolveOptions(videoId: string, safeMode: boolean): Promise<DownloadOptions> {
   const yt = await getInnertube(safeMode);
   const reasons: string[] = [];
+  let meta: Pick<DownloadOptions, 'title' | 'channel' | 'durationSeconds' | 'thumbnailUrl'> | null = null;
+  let progressive: DownloadOption | null = null;
+  const dash = new Map<string, DownloadOption & { kind: 'dash' }>();
+  let audio: (DownloadOption & { kind: 'audio' }) | null = null;
 
   for (const client of CLIENT_ORDER) {
+    if (progressive && audio && dash.size) break;
     try {
       const info = await yt.getBasicInfo(videoId, { client });
       const status = info.playability_status;
@@ -191,47 +262,116 @@ export async function resolveStream(videoId: string, safeMode: boolean): Promise
         reasons.push(`${client}: ${status.reason ?? status.status}`);
         continue;
       }
-      const formats = info.streaming_data?.formats ?? [];
-      const candidates = formats
-        .filter((f) => f.has_audio && f.has_video && f.mime_type.startsWith('video/mp4'))
-        .sort((a, b) => (b.height ?? 0) - (a.height ?? 0));
-      if (!candidates.length) {
-        reasons.push(`${client}: no combined audio+video MP4`);
-        continue;
-      }
-      for (const format of candidates) {
-        const url = await format.decipher(yt.session.player);
-        const probe = await fetch(url, { headers: { Range: 'bytes=0-1023' } });
-        if (probe.status !== 206 && probe.status !== 200) {
-          reasons.push(`${client}: itag ${format.itag} → HTTP ${probe.status}`);
-          continue;
+      const basic = info.basic_info;
+      meta ??= {
+        title: basic.title ?? videoId,
+        channel: basic.author ?? '',
+        durationSeconds: basic.duration ?? 0,
+        thumbnailUrl: basic.thumbnail?.[0]?.url ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      };
+      const player = yt.session.player;
+      const formats = (info.streaming_data?.formats ?? []) as unknown as YtFormat[];
+      const adaptive = (info.streaming_data?.adaptive_formats ?? []) as unknown as YtFormat[];
+
+      if (!progressive) {
+        const p = formats.filter((f) => f.has_video && f.has_audio && f.mime_type.startsWith('video/mp4')).sort((a, b) => (b.height ?? 0) - (a.height ?? 0))[0];
+        if (p) {
+          try {
+            const ref = await toRef(p, client, player);
+            // The 360p file often comes without a size; estimate it from bitrate × duration.
+            const estimated = !ref.contentLength && p.bitrate && basic.duration ? Math.round((p.bitrate * basic.duration) / 8) : 0;
+            progressive = {
+              kind: 'progressive',
+              label: p.quality_label ?? `${p.height ?? 360}p`,
+              height: p.height ?? 360,
+              bytes: ref.contentLength || estimated,
+              approx: !ref.contentLength,
+              video: ref,
+            };
+          } catch (e) {
+            reasons.push(`${client}: 360p — ${e instanceof Error ? e.message : String(e)}`);
+          }
         }
-        const basic = info.basic_info;
-        return {
-          id: videoId,
-          title: basic.title ?? videoId,
-          channel: basic.author ?? '',
-          durationSeconds: basic.duration ?? 0,
-          width: format.width ?? 640,
-          height: format.height ?? 360,
-          qualityLabel: format.quality_label ?? `${format.height ?? 360}p`,
-          mimeType: format.mime_type,
-          contentLength: format.content_length ?? Number(probe.headers.get('content-range')?.split('/')[1] ?? 0),
-          url,
-          thumbnailUrl: basic.thumbnail?.[0]?.url ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-          client,
-        };
+      }
+
+      if (!audio || !dash.size) {
+        const a = pickAudio(adaptive);
+        const videos = adaptive.filter((f) => f.has_video && !f.has_audio && isH264Mp4(f) && (f.height ?? 0) <= MAX_HEIGHT && f.quality_label);
+        if (a && videos.length) {
+          try {
+            const audioRef = await toRef(a, client, player);
+            audio ??= { kind: 'audio', label: 'Audio only', bytes: audioRef.contentLength, audio: audioRef };
+            if (!dash.size) {
+              // One entry per quality label (e.g. 720p and 720p60), highest bitrate wins.
+              const byLabel = new Map<string, YtFormat>();
+              for (const v of videos) {
+                const cur = byLabel.get(v.quality_label!);
+                if (!cur || v.bitrate > cur.bitrate) byLabel.set(v.quality_label!, v);
+              }
+              for (const v of byLabel.values()) {
+                const videoRef = await toRef(v, client, player);
+                dash.set(v.quality_label!, {
+                  kind: 'dash',
+                  label: v.quality_label!,
+                  height: v.height ?? 0,
+                  fps: v.fps ?? 30,
+                  bytes: videoRef.contentLength + audioRef.contentLength,
+                  video: videoRef,
+                  audio: audioRef,
+                });
+              }
+            }
+          } catch (e) {
+            reasons.push(`${client}: streams — ${e instanceof Error ? e.message : String(e)}`);
+          }
+        } else {
+          reasons.push(`${client}: no separate H.264 video / AAC audio streams`);
+        }
       }
     } catch (e) {
       reasons.push(`${client}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
-  const blocked = reasons.some((r) => /sign in|bot/i.test(r));
-  throw new YouTubeUnavailableError(
-    blocked
-      ? 'YouTube is asking this phone to sign in ("not a bot" check). Wait a few minutes and try again, or try a different Wi-Fi/mobile network.'
-      : 'This video can’t be downloaded right now (it may be new, restricted, or not on YouTube Kids).',
-    reasons,
-  );
+  const options: DownloadOption[] = [];
+  for (const d of dash.values()) {
+    // Prefer the single file at 360p when YouTube offers one — nothing to merge.
+    if (progressive && d.height === progressive.height && d.fps <= 30) continue;
+    options.push(d);
+  }
+  if (progressive) options.push(progressive);
+  options.sort((a, b) => {
+    const ha = a.kind === 'audio' ? -1 : a.height;
+    const hb = b.kind === 'audio' ? -1 : b.height;
+    if (hb !== ha) return hb - ha;
+    const fa = a.kind === 'dash' ? a.fps : 30;
+    const fb = b.kind === 'dash' ? b.fps : 30;
+    return fb - fa;
+  });
+  if (audio) options.push(audio);
+
+  if (!meta || !options.length) {
+    const blocked = reasons.some((r) => /sign in|bot/i.test(r));
+    throw new YouTubeUnavailableError(
+      blocked
+        ? 'YouTube is asking this phone to sign in ("not a bot" check). Wait a few minutes and try again, or try a different Wi-Fi/mobile network.'
+        : 'This video can’t be downloaded right now (it may be new, restricted, or not on YouTube Kids).',
+      reasons,
+    );
+  }
+  return { id: videoId, ...meta, options };
+}
+
+/**
+ * Stream URLs are single-use / short-lived on some networks (YouTube answers
+ * 403 to the second request without a proof-of-origin token). Asking the same
+ * client again yields a fresh URL for the same itag.
+ */
+export async function refreshStreamUrl(videoId: string, safeMode: boolean, ref: StreamRef): Promise<string> {
+  const yt = await getInnertube(safeMode);
+  const info = await yt.getBasicInfo(videoId, { client: ref.client });
+  const all = [...(info.streaming_data?.formats ?? []), ...(info.streaming_data?.adaptive_formats ?? [])] as unknown as YtFormat[];
+  const f = all.find((x) => x.itag === ref.itag);
+  if (!f) throw new Error(`itag ${ref.itag} no longer offered by ${ref.client}`);
+  return f.decipher(yt.session.player);
 }

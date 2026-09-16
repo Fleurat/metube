@@ -22,18 +22,20 @@ export function DownloadJobRow({ job }: { job: DownloadJob }) {
   let statusText = '';
   switch (job.status) {
     case 'queued':
-      statusText = 'Waiting…';
+      statusText = `${job.quality} • ${formatBytes(job.totalBytes)} • waiting…`;
       break;
     case 'resolving':
       statusText = 'Asking YouTube for the file…';
       break;
     case 'downloading':
-      statusText = job.totalBytes
-        ? `${formatBytes(job.bytesWritten)} of ${formatBytes(job.totalBytes)} • ${Math.round(job.progress * 100)}%`
-        : `${formatBytes(job.bytesWritten)}`;
+      statusText = job.merging
+        ? 'Merging video and audio…'
+        : job.totalBytes
+          ? `${job.quality} • ${formatBytes(job.bytesWritten)} of ${formatBytes(job.totalBytes)} • ${Math.round(job.progress * 100)}%`
+          : `${job.quality} • ${formatBytes(job.bytesWritten)}`;
       break;
     case 'done':
-      statusText = 'Saved';
+      statusText = `Saved • ${job.quality} • ${formatBytes(job.totalBytes)}`;
       break;
     case 'error':
       statusText = job.error ?? 'Failed';
@@ -55,7 +57,7 @@ export function DownloadJobRow({ job }: { job: DownloadJob }) {
         </Text>
         {active && (
           <View style={styles.track}>
-            {job.status === 'downloading' ? (
+            {job.status === 'downloading' && !job.merging ? (
               <View style={[styles.fill, { width: `${Math.round(job.progress * 100)}%` }]} />
             ) : (
               <View style={[styles.fill, styles.fillIndeterminate]} />

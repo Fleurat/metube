@@ -18,7 +18,7 @@ type Props = {
 };
 
 export function useThumbnail(video: LocalVideo): string | null {
-  const cached = getCachedThumbnail(video);
+  const cached = video.mediaType === 'audio' && !video.thumbnailUri ? null : getCachedThumbnail(video);
   const [generated, setGenerated] = useState<{ id: string; uri: string | null } | null>(null);
   useEffect(() => {
     if (cached !== undefined) return;
@@ -42,7 +42,7 @@ export function Thumbnail({ video, style, rounded = true, progress, showDuration
         <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} recyclingKey={video.id} />
       ) : (
         <View style={styles.placeholder}>
-          <MaterialIcons name="play-circle-outline" size={36} color={colors.textTertiary} />
+          <MaterialIcons name={video.mediaType === 'audio' ? 'music-note' : 'play-circle-outline'} size={36} color={colors.textTertiary} />
         </View>
       )}
       {showDuration && (

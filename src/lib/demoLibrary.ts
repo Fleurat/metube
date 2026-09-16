@@ -49,6 +49,7 @@ export function demoVideos(): LocalVideo[] {
       albumName: d.album,
       source: 'folder',
       storedId: `demo:${i}`,
+      mediaType: 'video',
     };
   });
 }

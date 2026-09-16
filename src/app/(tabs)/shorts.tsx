@@ -43,7 +43,7 @@ function ShortsFeed() {
   const listRef = useRef<FlatList<LocalVideo>>(null);
 
   const muted = user.data.settings.shortsMuted;
-  const videos = useMemo(() => shuffle(lib.videos, seed), [lib.videos, seed]);
+  const videos = useMemo(() => shuffle(lib.videos.filter((v) => v.mediaType !== 'audio'), seed), [lib.videos, seed]);
 
   const reshuffle = useCallback(() => {
     setSeed(Date.now());

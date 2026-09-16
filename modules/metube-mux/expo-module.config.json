@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["MetubeMuxModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.metubemux.MetubeMuxModule"]
+  }
+}

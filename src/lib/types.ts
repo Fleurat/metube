@@ -23,6 +23,8 @@ export type LocalVideo = {
   youtubeId?: string;
   /** Platform storage handle, needed to delete the file */
   storedId: string;
+  /** Audio-only downloads play with their poster instead of a picture */
+  mediaType: 'video' | 'audio';
 };
 
 /** Metadata for a YouTube video saved into the MeTube folder (the file itself lives in the folder). */
@@ -39,7 +41,9 @@ export type DownloadedVideo = {
   thumbUri: string;
   size: number;
   downloadedAt: number;
+  /** "1080p60", "360p", "Audio" … */
   quality: string;
+  mediaType?: 'video' | 'audio';
   /** @deprecated pre-1.1 manifests: file:// path inside the app container, migrated on first launch */
   fileUri?: string;
 };
@@ -51,7 +55,11 @@ export type DownloadJob = {
   title: string;
   channel: string;
   thumbnailUrl: string;
+  /** What was picked in the quality sheet */
+  quality: string;
   status: DownloadStatus;
+  /** Set while the phone merges video and audio after the download */
+  merging?: boolean;
   /** 0..1 */
   progress: number;
   bytesWritten: number;

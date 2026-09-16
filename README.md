@@ -21,7 +21,7 @@ Built with [Expo](https://expo.dev) / React Native, runs on iPhone and Android f
 | Channels | ✅ Each YouTube channel has a page (View channel, Play all, Shuffle) |
 | Tablets / iPad | ✅ Responsive: 2–3 column feed, watch screen with Up next in a side column, centred Shorts, capped list widths |
 | You / Library | ✅ History (with Clear), Watch later, Liked videos, stats, settings |
-| Search | ✅ **YouTube** search + one-tap **Download** (on-device via youtubei.js, 360p MP4), plus a "Downloaded" chip that searches the folder |
+| Search | ✅ **YouTube** search + **Download** with a quality picker (on-device via youtubei.js): every H.264 resolution up to 1080p with its file size, or audio only (M4A). Resolutions above 360p arrive as separate video/audio streams and are merged on the phone by a tiny native module (`modules/metube-mux`, MediaMuxer / AVFoundation passthrough — no re-encoding). A "Downloaded" chip searches the folder |
 | Parental control | ✅ Optional. Switch it on in the You tab → set a 4–6 digit PIN (stored hashed in the Keychain/Keystore). While on, YouTube search, downloads, deleting and search settings need the PIN; unlock lasts 10 min and ends when the app goes to background. Off = everyone can search and download. |
 
 | Parents area (PIN) | ✅ 4–6 digit PIN stored as a salted hash in the Keychain/Keystore, auto-locks after 10 min or when the app is backgrounded, exponential cooldown after 5 wrong guesses |
