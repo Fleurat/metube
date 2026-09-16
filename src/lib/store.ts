@@ -40,10 +40,16 @@ export function folderLocationLabel(): string {
   return 'MeTube folder';
 }
 
-/** Turns a YouTube title into a filename the OS accepts and a human can read. */
+/**
+ * Turns a YouTube title into a filename the OS accepts and a human can read.
+ * Android derives the MIME type from the file URL and rejects names containing
+ * ASCII punctuation such as ' ! ~ * & + (MimeTypeMap.getFileExtensionFromUrl),
+ * so only letters, digits, spaces, dots, dashes, underscores and parentheses
+ * survive; non-ASCII letters are fine because the URL percent-encodes them.
+ */
 export function makeFilename(title: string, youtubeId: string, ext = 'mp4'): string {
   const clean = title
-    .replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ')
+    .replace(/[^A-Za-z0-9 ._()\-\u00C0-\u024F\u0370-\u052F\u0590-\u06FF\u0900-\u0DFF\u0E00-\u0E7F\u1E00-\u1FFF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 80)
@@ -167,15 +173,30 @@ export async function saveToFolder(file: File, filename: string): Promise<Stored
     try {
       // createAlbumAsync picks the top-level folder from the file's type (Pictures/ for
       // video, Music/ for audio) and reuses the "MeTube" folder there if it already exists.
-      const album = await MediaLibrary.createAlbumAsync(FOLDER_NAME, undefined, false, staged.uri);
-      // Re-read from the album so the returned record has its final location/id.
-      const members = await androidAlbumVideos(album);
-      const fresh = members.find((m) => m.filename === filename);
-      if (!fresh) throw new Error('Saved the file but could not find it in the MeTube folder');
-      return assetToStored(fresh);
+      let savedName = filename;
+      try {
+        await MediaLibrary.createAlbumAsync(FOLDER_NAME, undefined, false, staged.uri);
+      } catch (e) {
+        // Last resort for names the OS still dislikes: save under the bare id (title metadata is kept in the manifest).
+        const ext = filename.replace(/^.*\./, '');
+        const id = youtubeIdFromFilename(filename);
+        if (!id) throw e;
+        savedName = `${id}.${ext}`;
+        const plain = new File(staging, savedName);
+        if (plain.exists) plain.delete();
+        staged.moveSync(plain);
+        await MediaLibrary.createAlbumAsync(FOLDER_NAME, undefined, false, plain.uri);
+      }
+      // Re-read so the returned record has its final location/id (video and audio use different "MeTube" albums).
+      const albums = await androidAlbums();
+      for (const album of albums) {
+        const fresh = (await androidAlbumVideos(album)).find((m) => m.filename === savedName);
+        if (fresh) return assetToStored(fresh);
+      }
+      throw new Error('Saved the file but could not find it in the MeTube folder');
     } finally {
       try {
-        if (staged.exists) staged.delete();
+        for (const f of staging.list()) if (f instanceof File) f.delete();
       } catch {
         // ignore
       }
