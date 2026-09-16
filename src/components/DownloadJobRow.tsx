@@ -52,7 +52,7 @@ export function DownloadJobRow({ job }: { job: DownloadJob }) {
         <Text style={styles.title} numberOfLines={1}>
           {job.title}
         </Text>
-        <Text style={[styles.status, job.status === 'error' && styles.statusError]} numberOfLines={2}>
+        <Text style={[styles.status, job.status === 'error' && styles.statusError]} numberOfLines={job.status === 'error' ? 6 : 2}>
           {statusText}
         </Text>
         {active && (

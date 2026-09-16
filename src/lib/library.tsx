@@ -93,7 +93,7 @@ function groupAlbums(videos: LocalVideo[]): LocalAlbum[] {
 }
 
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
-  const [nativePermission, requestNativePermission] = MediaLibrary.usePermissions({ granularPermissions: ['video'] });
+  const [nativePermission, requestNativePermission] = MediaLibrary.usePermissions({ granularPermissions: ['video', 'audio'] });
   const permission = NEEDS_PERMISSION ? nativePermission : GRANTED;
   const requestPermission = NEEDS_PERMISSION ? requestNativePermission : grantedAsync;
   const { ready: dlReady, manifest, version: dlVersion, forget, notifyChanged } = useDownloads();
