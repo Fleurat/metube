@@ -5,7 +5,10 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, FlatList, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { Avatar } from '@/components/Avatar';
 import { MoreVideos } from '@/components/MoreVideos';
@@ -62,6 +65,14 @@ export default function WatchScreen() {
   const [moreOpen, setMoreOpen] = useState(false);
   const countdownTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // "More videos" sheet position: 0 = open, screenHeight = parked below the screen.
+  // Driven on the UI thread so it follows the finger; `moreOpen` mirrors it for logic.
+  const sheetY = useSharedValue(screenHeight);
+  const sheetStartY = useSharedValue(screenHeight);
+  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: sheetY.value }] }));
+  // A soft shadow that fades in as the sheet comes up (the video keeps playing underneath).
+  const dimStyle = useAnimatedStyle(() => ({ opacity: interpolate(sheetY.value, [0, screenHeight], [1, 0]) }));
+
   useEffect(() => {
     if (video) user.recordPlay(video.id, video.duration);
     // Only when the video changes — recordPlay is stable.
@@ -88,20 +99,84 @@ export default function WatchScreen() {
     [],
   );
 
+
+  const openSheet = useCallback(() => {
+    setMoreOpen(true);
+    sheetY.value = withSpring(0, { damping: 22, stiffness: 220, mass: 0.8 });
+  }, [sheetY]);
+
+  const closeSheet = useCallback(() => {
+    setMoreOpen(false);
+    sheetY.value = withTiming(screenHeight, { duration: 220 });
+  }, [sheetY, screenHeight]);
+
+  const exitFullscreen = useCallback(() => {
+    setMoreOpen(false);
+    sheetY.value = screenHeight;
+    setFullscreen(false);
+  }, [sheetY, screenHeight]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (fullscreen) exitFullscreen();
+    else setFullscreen(true);
+  }, [fullscreen, exitFullscreen]);
+
   useEffect(() => {
     if (!fullscreen) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (moreOpen) setMoreOpen(false);
-      else setFullscreen(false);
+      if (moreOpen) closeSheet();
+      else exitFullscreen();
       return true;
     });
     return () => sub.remove();
-  }, [fullscreen, moreOpen]);
+  }, [fullscreen, moreOpen, closeSheet, exitFullscreen]);
 
-  const toggleFullscreen = useCallback(() => {
-    setMoreOpen(false);
-    setFullscreen((f) => !f);
-  }, []);
+  // Park a closed sheet off-screen when the window size changes (rotation) or fullscreen toggles.
+  // Reads `moreOpen` through a ref so closing the sheet itself doesn't cut its slide-out short.
+  const moreOpenRef = useRef(moreOpen);
+  useEffect(() => {
+    moreOpenRef.current = moreOpen;
+  }, [moreOpen]);
+  useEffect(() => {
+    if (!moreOpenRef.current) sheetY.value = screenHeight;
+  }, [screenHeight, fullscreen, sheetY]);
+
+  /**
+   * One vertical drag gesture for the whole fullscreen surface, so the rules are unambiguous:
+   *   sheet open   → drag down closes the sheet (or snaps it back), never leaves fullscreen
+   *   sheet closed → drag up opens the sheet, drag down exits fullscreen
+   * The sheet follows the finger in both cases.
+   */
+  const fsPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(fullscreen)
+        .activeOffsetY([-16, 16])
+        .failOffsetX([-28, 28])
+        .onStart(() => {
+          'worklet';
+          sheetStartY.value = sheetY.value;
+        })
+        .onUpdate((e) => {
+          'worklet';
+          sheetY.value = Math.min(screenHeight, Math.max(0, sheetStartY.value + e.translationY));
+        })
+        .onEnd((e) => {
+          'worklet';
+          const wasOpen = sheetStartY.value < screenHeight / 2;
+          if (wasOpen) {
+            if (e.translationY > 80 || e.velocityY > 600) scheduleOnRN(closeSheet);
+            else sheetY.value = withSpring(0, { damping: 22, stiffness: 220, mass: 0.8 });
+          } else if (e.translationY < -80 || e.velocityY < -600) {
+            scheduleOnRN(openSheet);
+          } else if (e.translationY > 60 || e.velocityY > 600) {
+            scheduleOnRN(exitFullscreen);
+          } else {
+            sheetY.value = withTiming(screenHeight, { duration: 160 });
+          }
+        }),
+    [fullscreen, screenHeight, sheetY, sheetStartY, openSheet, closeSheet, exitFullscreen],
+  );
 
   const clearCountdown = useCallback(() => {
     if (countdownTimer.current) clearInterval(countdownTimer.current);
@@ -144,27 +219,17 @@ export default function WatchScreen() {
     [video, user],
   );
 
-  const onSwipeUp = useCallback(() => {
-    if (fullscreen) setMoreOpen(true);
-    else setFullscreen(true);
-  }, [fullscreen]);
-
-  const onSwipeDown = useCallback(() => {
-    if (fullscreen) {
-      if (moreOpen) setMoreOpen(false);
-      else setFullscreen(false);
-    } else {
-      goBack();
-    }
-  }, [fullscreen, moreOpen, goBack]);
+  // Inline player only (fullscreen drags are handled by fsPan): up = fullscreen, down = minimise.
+  const onSwipeUp = useCallback(() => setFullscreen(true), []);
+  const onSwipeDown = useCallback(() => goBack(), [goBack]);
 
   const jumpTo = useCallback(
     (vid: string) => {
       clearCountdown();
-      setMoreOpen(false);
+      closeSheet();
       queue.jumpTo(vid);
     },
-    [clearCountdown, queue],
+    [clearCountdown, closeSheet, queue],
   );
 
   const upNext = useMemo(
@@ -315,82 +380,89 @@ export default function WatchScreen() {
       {/* The player — absolutely positioned; grows to the full window in fullscreen */}
       <View style={[styles.playerBox, fullscreen ? styles.playerFullscreen : { top: playerTop, left: 0, width: playerWidth, height: playerHeight }]}>
         {!fullscreen && <View style={[styles.statusBackdrop, { height: insets.top, top: -insets.top }]} />}
-        <Player
-          key={video.id}
-          video={video}
-          width={playerWidth}
-          height={playerHeight}
-          rate={rate}
-          loop={loop}
-          getResumeAt={() => user.historyFor(video.id)?.position}
-          hasNext={queue.hasNext}
-          hasPrev={queue.hasPrev}
-          onNext={goNext}
-          onPrev={goPrev}
-          onEnded={onEnded}
-          onBack={goBack}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onProgress={onProgress}
-          active={isFocused}
-          fullscreen={fullscreen}
-          onToggleFullscreen={toggleFullscreen}
-          onSwipeUp={onSwipeUp}
-          onSwipeDown={onSwipeDown}
-          insets={fsInsets}
-          fullscreenOverlay={
-            <FullscreenOverlay
+        <GestureDetector gesture={fsPan}>
+          <View style={StyleSheet.absoluteFill} collapsable={false}>
+            <Player
+              key={video.id}
               video={video}
-              liked={liked}
-              disliked={disliked}
-              saved={saved}
-              onLike={() => user.toggleLike(video.id)}
-              onDislike={() => user.toggleDislike(video.id)}
-              onShare={() => shareVideo(video)}
-              onSave={() => picker.open(video.id)}
-              onMore={() => setMoreOpen(true)}
+              width={playerWidth}
+              height={playerHeight}
+              rate={rate}
+              loop={loop}
+              getResumeAt={() => user.historyFor(video.id)?.position}
+              hasNext={queue.hasNext}
+              hasPrev={queue.hasPrev}
+              onNext={goNext}
+              onPrev={goPrev}
+              onEnded={onEnded}
+              onBack={goBack}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onProgress={onProgress}
+              active={isFocused}
+              fullscreen={fullscreen}
+              onToggleFullscreen={toggleFullscreen}
+              onSwipeUp={fullscreen ? undefined : onSwipeUp}
+              onSwipeDown={fullscreen ? undefined : onSwipeDown}
               insets={fsInsets}
+              fullscreenOverlay={
+                <FullscreenOverlay
+                  video={video}
+                  liked={liked}
+                  disliked={disliked}
+                  saved={saved}
+                  onLike={() => user.toggleLike(video.id)}
+                  onDislike={() => user.toggleDislike(video.id)}
+                  onShare={() => shareVideo(video)}
+                  onSave={() => picker.open(video.id)}
+                  onMore={openSheet}
+                  insets={fsInsets}
+                />
+              }
+              endOverlay={
+                countdown !== null && nextVideo ? (
+                  <View style={styles.countdown} pointerEvents="box-none">
+                    <Text style={styles.countdownLabel}>Up next in {countdown}</Text>
+                    <Pressable style={styles.countdownCard} onPress={goNext}>
+                      <Thumbnail video={nextVideo} style={styles.countdownThumb} />
+                      <Text style={styles.countdownTitle} numberOfLines={2}>
+                        {nextVideo.title}
+                      </Text>
+                    </Pressable>
+                    <View style={styles.countdownButtons}>
+                      <Pressable style={styles.countdownButton} onPress={clearCountdown}>
+                        <Text style={styles.countdownButtonText}>Cancel</Text>
+                      </Pressable>
+                      <Pressable style={[styles.countdownButton, styles.countdownPrimary]} onPress={goNext}>
+                        <Text style={[styles.countdownButtonText, { color: colors.bg }]}>Play now</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null
+              }
             />
-          }
-          endOverlay={
-            countdown !== null && nextVideo ? (
-              <View style={styles.countdown} pointerEvents="box-none">
-                <Text style={styles.countdownLabel}>Up next in {countdown}</Text>
-                <Pressable style={styles.countdownCard} onPress={goNext}>
-                  <Thumbnail video={nextVideo} style={styles.countdownThumb} />
-                  <Text style={styles.countdownTitle} numberOfLines={2}>
-                    {nextVideo.title}
-                  </Text>
-                </Pressable>
-                <View style={styles.countdownButtons}>
-                  <Pressable style={styles.countdownButton} onPress={clearCountdown}>
-                    <Text style={styles.countdownButtonText}>Cancel</Text>
-                  </Pressable>
-                  <Pressable style={[styles.countdownButton, styles.countdownPrimary]} onPress={goNext}>
-                    <Text style={[styles.countdownButtonText, { color: colors.bg }]}>Play now</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : null
-          }
-        />
 
-        {/* YouTube's "More videos" sheet — swipe up in fullscreen */}
-        {fullscreen && moreOpen && (
-          <MoreVideos
-            current={video}
-            upNext={upNext}
-            width={width}
-            height={screenHeight}
-            insets={fsInsets}
-            onJump={jumpTo}
-            onStartQueue={(list, vid) => {
-              clearCountdown();
-              setMoreOpen(false);
-              queue.start(list.map((v) => v.id), vid);
-            }}
-            onClose={() => setMoreOpen(false)}
-          />
-        )}
+            {/* YouTube's "More videos" sheet — slides up with the finger in fullscreen */}
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.sheetDim, dimStyle]} />
+            <Animated.View style={[StyleSheet.absoluteFill, sheetStyle]} pointerEvents={fullscreen && moreOpen ? 'auto' : 'none'}>
+              {fullscreen && (
+                <MoreVideos
+                  current={video}
+                  upNext={upNext}
+                  width={width}
+                  height={screenHeight}
+                  insets={fsInsets}
+                  onJump={jumpTo}
+                  onStartQueue={(list, vid) => {
+                    clearCountdown();
+                    closeSheet();
+                    queue.start(list.map((v) => v.id), vid);
+                  }}
+                  onClose={closeSheet}
+                />
+              )}
+            </Animated.View>
+          </View>
+        </GestureDetector>
       </View>
 
       <PlaybackSettingsSheet
@@ -486,8 +558,9 @@ const styles = StyleSheet.create({
   list: { flex: 1 },
   splitRow: { flex: 1, flexDirection: 'row' },
   sideList: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border },
-  playerBox: { position: 'absolute', backgroundColor: colors.black },
+  playerBox: { position: 'absolute', backgroundColor: colors.black, overflow: 'hidden' },
   playerFullscreen: { ...absoluteFill, zIndex: 10 },
+  sheetDim: { backgroundColor: 'rgba(0,0,0,0.72)' },
   statusBackdrop: { position: 'absolute', left: 0, right: 0, backgroundColor: colors.black },
   details: { paddingHorizontal: 12, paddingTop: 12 },
   title: { color: colors.text, fontSize: 17, fontWeight: '600', lineHeight: 23 },

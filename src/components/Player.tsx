@@ -325,6 +325,7 @@ export function Player(props: PlayerProps) {
     // "drag up for more videos / drag down to minimise". Needs 16 px of vertical
     // travel to start, gives up if the finger moves mostly sideways.
     const vSwipe = Gesture.Pan()
+      .enabled(!!onSwipeUp || !!onSwipeDown)
       .activeOffsetY([-16, 16])
       .failOffsetX([-28, 28])
       .runOnJS(true)
