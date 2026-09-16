@@ -68,36 +68,58 @@ function Library() {
       <Shelf title="Watch later" icon="bookmark-border" videos={watchLater} onOpen={(v) => openVideo(v, watchLater)} emptyText="Save videos from the ⋮ menu to watch later." />
       <Shelf title="Liked videos" icon="thumb-up-off-alt" videos={liked} onOpen={(v) => openVideo(v, liked)} emptyText="Videos you like will be collected here." />
 
-      <Text style={styles.sectionTitle}>Parents</Text>
-      <Pressable style={styles.settingRow} onPress={() => router.push('/parents')}>
-        <MaterialIcons name={parent.hasPin ? 'lock' : 'lock-open'} size={22} color={colors.text} />
+      <Text style={styles.sectionTitle}>Videos</Text>
+      <Pressable style={styles.settingRow} onPress={() => router.push('/search')}>
+        <MaterialIcons name="smart-display" size={22} color={colors.red} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.settingLabel}>Parents area</Text>
-          <Text style={styles.settingHint}>
-            {parent.hasPin ? 'Search YouTube, download videos, choose what kids see' : 'Set a PIN to unlock YouTube downloads and kids mode'}
-          </Text>
+          <Text style={styles.settingLabel}>Search YouTube</Text>
+          <Text style={styles.settingHint}>Find a video and download it into the MeTube folder</Text>
         </View>
         <MaterialIcons name="chevron-right" size={22} color={colors.textSecondary} />
       </Pressable>
+      <Pressable style={styles.settingRow} onPress={() => router.push('/downloads')}>
+        <MaterialIcons name="folder" size={22} color={colors.text} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.settingLabel}>MeTube folder</Text>
+          <Text style={styles.settingHint}>{lib.videos.length} videos • {lib.folderLabel}</Text>
+        </View>
+        <MaterialIcons name="chevron-right" size={22} color={colors.textSecondary} />
+      </Pressable>
+      <Pressable style={styles.settingRow} onPress={() => lib.refresh()}>
+        <MaterialIcons name="refresh" size={22} color={colors.text} />
+        <Text style={styles.settingLabel}>Rescan folder</Text>
+        <Text style={styles.settingValue}>{lib.loading ? 'Scanning…' : `${lib.videos.length} found`}</Text>
+      </Pressable>
 
-      <Text style={styles.sectionTitle}>Settings</Text>
+      <Text style={styles.sectionTitle}>Parental control</Text>
+      <View style={styles.settingRow}>
+        <MaterialIcons name={parent.hasPin ? 'lock' : 'lock-open'} size={22} color={colors.text} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.settingLabel}>Parental control</Text>
+          <Text style={styles.settingHint}>
+            {parent.hasPin ? 'On — YouTube search, downloads and deleting need the parent PIN' : 'Off — anyone can search YouTube and download videos'}
+          </Text>
+        </View>
+        <Switch
+          value={!!parent.hasPin}
+          disabled={parent.hasPin === null}
+          onValueChange={(on) => router.push({ pathname: '/pin', params: { mode: on ? 'create' : 'remove' } })}
+          trackColor={{ true: colors.like }}
+        />
+      </View>
+      {parent.hasPin && (
+        <Pressable style={styles.settingRow} onPress={() => router.push({ pathname: '/pin', params: { mode: 'change' } })}>
+          <MaterialIcons name="password" size={22} color={colors.text} />
+          <Text style={styles.settingLabel}>Change PIN</Text>
+          <MaterialIcons name="chevron-right" size={22} color={colors.textSecondary} />
+        </Pressable>
+      )}
+
+      <Text style={styles.sectionTitle}>Playback</Text>
       <SettingRow icon="playlist-play" label="Autoplay next video" value={user.data.settings.autoplay} onChange={(v) => user.updateSettings({ autoplay: v })} />
       <SettingRow icon="repeat" label="Loop videos by default" value={user.data.settings.loop} onChange={(v) => user.updateSettings({ loop: v })} />
       <SettingRow icon="volume-off" label="Start Shorts muted" value={user.data.settings.shortsMuted} onChange={(v) => user.updateSettings({ shortsMuted: v })} />
-      {lib.showCameraRoll && (
-        <Pressable style={styles.settingRow} onPress={() => lib.refresh()}>
-          <MaterialIcons name="refresh" size={22} color={colors.text} />
-          <Text style={styles.settingLabel}>Rescan gallery</Text>
-          <Text style={styles.settingValue}>{lib.loading ? 'Scanning…' : `${lib.galleryVideos.length} found`}</Text>
-        </Pressable>
-      )}
-      {lib.showCameraRoll && lib.permission?.accessPrivileges === 'limited' && (
-        <Pressable style={styles.settingRow} onPress={lib.presentPicker}>
-          <MaterialIcons name="photo-library" size={22} color={colors.text} />
-          <Text style={styles.settingLabel}>Choose which videos MeTube can see</Text>
-        </Pressable>
-      )}
-      <Text style={styles.footer}>MeTube — an open-source, offline YouTube-style player for the videos on your phone.</Text>
+      <Text style={styles.footer}>MeTube — an open-source, offline YouTube-style player. Everything it plays lives in the MeTube folder on this phone.</Text>
     </ScrollView>
   );
 }

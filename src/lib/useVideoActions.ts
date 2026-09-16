@@ -1,8 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
+import { Alert } from 'react-native';
 
 import type { SheetAction } from '@/components/BottomSheet';
 
+import { useLibrary } from './library';
+import { useParent } from './parent';
 import { useQueue } from './queue';
 import { shareVideo } from './share';
 import type { LocalVideo } from './types';
@@ -25,6 +28,19 @@ export function useVideoActions() {
   const router = useRouter();
   const queue = useQueue();
   const user = useUserData();
+  const lib = useLibrary();
+  const parent = useParent();
+  // Deleting is a parent action while parental control is on.
+  const canDelete = !parent.hasPin || parent.unlocked;
+
+  const confirmDelete = useCallback(
+    (video: LocalVideo) =>
+      Alert.alert('Delete video?', `"${video.title}" will be removed from the MeTube folder on this phone.`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => lib.deleteVideo(video).catch((e) => Alert.alert('Could not delete', String(e))) },
+      ]),
+    [lib],
+  );
 
   const openVideo = useCallback(
     (video: LocalVideo, list: LocalVideo[]) => {
@@ -62,8 +78,9 @@ export function useVideoActions() {
       ...(user.historyFor(video.id)
         ? [{ key: 'history', label: 'Remove from watch history', icon: 'history' as const, onPress: () => user.removeFromHistory(video.id) }]
         : []),
+      ...(canDelete ? [{ key: 'delete', label: 'Delete from phone', icon: 'delete-outline' as const, onPress: () => confirmDelete(video) }] : []),
     ],
-    [openVideo, queue, user],
+    [openVideo, queue, user, canDelete, confirmDelete],
   );
 
   return useMemo(() => ({ openVideo, actionsFor }), [openVideo, actionsFor]);

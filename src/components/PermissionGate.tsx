@@ -4,31 +4,33 @@ import React from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useLibrary } from '@/lib/library';
+import { useParent } from '@/lib/parent';
 import { colors, radius } from '@/lib/theme';
 
 /**
- * Wraps a tab: shows the permission prompt / empty / loading states, and only
- * renders children once the gallery has been read.
+ * Wraps a tab: permission prompt (Android only), loading / error / empty
+ * states for the MeTube folder, then the children.
  */
 export function PermissionGate({ children }: { children: React.ReactNode }) {
   const lib = useLibrary();
+  const parent = useParent();
   const router = useRouter();
 
-  if (!lib.permission || (lib.loading && lib.videos.length === 0 && !lib.showCameraRoll)) {
+  if (!lib.permission) {
     return <Centered><ActivityIndicator color={colors.text} /></Centered>;
   }
 
-  if (lib.showCameraRoll && !lib.permission.granted) {
+  if (lib.needsPermission && !lib.permission.granted) {
     return (
       <Centered>
-        <MaterialIcons name="video-library" size={56} color={colors.textSecondary} />
-        <Text style={styles.title}>Your videos, YouTube-style</Text>
+        <MaterialIcons name="folder-special" size={56} color={colors.textSecondary} />
+        <Text style={styles.title}>Allow access to videos</Text>
         <Text style={styles.body}>
-          MeTube plays the videos already saved on this phone. Allow access to your gallery to build your feed.
+          MeTube keeps its downloads in a “MeTube” folder on this phone and needs the videos permission to read that folder. It never looks at your other videos.
         </Text>
         {lib.permission.canAskAgain ? (
           <Pressable style={styles.button} onPress={() => lib.requestPermission()}>
-            <Text style={styles.buttonText}>Allow access</Text>
+            <Text style={styles.buttonText}>Allow</Text>
           </Pressable>
         ) : (
           <Pressable style={styles.button} onPress={() => Linking.openSettings()}>
@@ -43,7 +45,7 @@ export function PermissionGate({ children }: { children: React.ReactNode }) {
     return (
       <Centered>
         <ActivityIndicator color={colors.text} />
-        <Text style={styles.body}>Scanning your videos…</Text>
+        <Text style={styles.body}>Reading the MeTube folder…</Text>
       </Centered>
     );
   }
@@ -52,7 +54,7 @@ export function PermissionGate({ children }: { children: React.ReactNode }) {
     return (
       <Centered>
         <MaterialIcons name="error-outline" size={48} color={colors.textSecondary} />
-        <Text style={styles.title}>Couldn&apos;t read your gallery</Text>
+        <Text style={styles.title}>Couldn&apos;t read the MeTube folder</Text>
         <Text style={styles.body}>{lib.error}</Text>
         <Pressable style={styles.button} onPress={() => lib.refresh()}>
           <Text style={styles.buttonText}>Try again</Text>
@@ -61,39 +63,21 @@ export function PermissionGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (lib.videos.length === 0 && !lib.showCameraRoll) {
-    return (
-      <Centered>
-        <MaterialIcons name="family-restroom" size={56} color={colors.textSecondary} />
-        <Text style={styles.title}>No videos yet</Text>
-        <Text style={styles.body}>
-          Kids only see videos a parent has downloaded. Open the Parents area to search YouTube and save some.
-        </Text>
-        <Pressable style={styles.button} onPress={() => router.push('/parents')}>
-          <MaterialIcons name="lock-outline" size={18} color={colors.bg} />
-          <Text style={styles.buttonText}>Parents</Text>
-        </Pressable>
-      </Centered>
-    );
-  }
-
   if (lib.videos.length === 0) {
     return (
       <Centered>
-        <MaterialIcons name="videocam-off" size={56} color={colors.textSecondary} />
-        <Text style={styles.title}>No videos found</Text>
+        <MaterialIcons name="download-for-offline" size={56} color={colors.textSecondary} />
+        <Text style={styles.title}>No videos yet</Text>
         <Text style={styles.body}>
-          {lib.permission.accessPrivileges === 'limited'
-            ? 'You gave access to a limited selection. Pick some videos to show here.'
-            : 'Record or save some videos to this phone and pull to refresh.'}
+          Search YouTube and tap Download — videos are saved into the MeTube folder ({lib.folderLabel}) and show up here.
+          {parent.hasPin ? ' Parental control is on, so searching needs the parent PIN.' : ''}
         </Text>
-        {lib.permission.accessPrivileges === 'limited' && (
-          <Pressable style={styles.button} onPress={lib.presentPicker}>
-            <Text style={styles.buttonText}>Select videos</Text>
-          </Pressable>
-        )}
+        <Pressable style={styles.button} onPress={() => router.push('/search')}>
+          <MaterialIcons name={parent.hasPin ? 'lock-outline' : 'search'} size={18} color={colors.bg} />
+          <Text style={styles.buttonText}>Search YouTube</Text>
+        </Pressable>
         <Pressable style={[styles.button, styles.buttonGhost]} onPress={() => lib.refresh()}>
-          <Text style={[styles.buttonText, styles.buttonGhostText]}>Rescan</Text>
+          <Text style={[styles.buttonText, styles.buttonGhostText]}>Rescan folder</Text>
         </Pressable>
       </Centered>
     );

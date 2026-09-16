@@ -1,7 +1,7 @@
 export type LocalVideo = {
-  /** MediaLibrary asset id */
+  /** `yt:<youtubeId>` for downloads, otherwise the stored file's id */
   id: string;
-  /** Playable URI (ph:// on iOS, file:// on Android) */
+  /** Playable file:// URI inside the MeTube folder */
   uri: string;
   filename: string;
   /** Prettified display title derived from the filename */
@@ -17,13 +17,15 @@ export type LocalVideo = {
   albumName: string;
   /** Pre-rendered poster (downloads and the web demo library) */
   thumbnailUri?: string;
-  /** Where the file came from */
-  source: 'gallery' | 'download';
+  /** `download` = came through MeTube's YouTube search; `folder` = any other video found in the MeTube folder */
+  source: 'download' | 'folder';
   /** Set for videos downloaded from YouTube */
   youtubeId?: string;
+  /** Platform storage handle, needed to delete the file */
+  storedId: string;
 };
 
-/** A YouTube video saved into the app's own storage by a parent. */
+/** Metadata for a YouTube video saved into the MeTube folder (the file itself lives in the folder). */
 export type DownloadedVideo = {
   youtubeId: string;
   title: string;
@@ -31,13 +33,15 @@ export type DownloadedVideo = {
   duration: number;
   width: number;
   height: number;
-  /** file:// path of the MP4 in the app's documents directory */
-  fileUri: string;
-  /** file:// path of the poster JPEG */
+  /** Name of the MP4 inside the MeTube folder */
+  filename: string;
+  /** file:// path of the poster JPEG (app-private) */
   thumbUri: string;
   size: number;
   downloadedAt: number;
   quality: string;
+  /** @deprecated pre-1.1 manifests: file:// path inside the app container, migrated on first launch */
+  fileUri?: string;
 };
 
 export type DownloadStatus = 'queued' | 'resolving' | 'downloading' | 'done' | 'error' | 'cancelled';
@@ -79,9 +83,7 @@ export type PlaybackSettings = {
   defaultRate: number;
   loop: boolean;
   shortsMuted: boolean;
-  /** Parent-controlled: whether the phone's camera roll is shown alongside downloads */
-  showCameraRoll: boolean;
-  /** Parent-controlled: YouTube Restricted Mode for searches */
+  /** YouTube Restricted Mode for searches (locked behind the PIN when parental control is on) */
   safeSearch: boolean;
 };
 
@@ -98,7 +100,6 @@ export const DEFAULT_SETTINGS: PlaybackSettings = {
   defaultRate: 1,
   loop: false,
   shortsMuted: false,
-  showCameraRoll: true,
   safeSearch: true,
 };
 

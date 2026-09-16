@@ -3,23 +3,27 @@ import React, { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { Header } from '@/components/Header';
-import { ParentGate } from '@/components/ParentGate';
 import { PinPad } from '@/components/PinPad';
 import { isValidPin, useParent } from '@/lib/parent';
 import { colors } from '@/lib/theme';
 
-type Mode = 'change' | 'remove';
+type Mode = 'create' | 'change' | 'remove';
 type Step = 'current' | 'new' | 'confirm';
 
-/** Change or remove the parent PIN. Always re-asks for the current PIN first. */
+const TITLES: Record<Mode, string> = { create: 'Turn on parental control', change: 'Change PIN', remove: 'Turn off parental control' };
+
+/**
+ * Parental-control PIN flows. `create` turns the feature on (no PIN exists
+ * yet); `change` / `remove` always ask for the current PIN first, so this
+ * screen never needs the ParentGate.
+ */
 export default function PinScreen() {
-  const { mode } = useLocalSearchParams<{ mode?: Mode }>();
+  const { mode: raw } = useLocalSearchParams<{ mode?: Mode }>();
+  const mode: Mode = raw === 'change' || raw === 'remove' ? raw : 'create';
   return (
     <View style={styles.root}>
-      <ParentGate>
-        <Header title={mode === 'remove' ? 'Remove PIN' : 'Change PIN'} showBack right={<View />} />
-        <PinFlow mode={mode === 'remove' ? 'remove' : 'change'} />
-      </ParentGate>
+      <Header title={TITLES[mode]} showBack right={<View />} />
+      <PinFlow mode={mode} />
     </View>
   );
 }
@@ -27,7 +31,7 @@ export default function PinScreen() {
 function PinFlow({ mode }: { mode: Mode }) {
   const router = useRouter();
   const parent = useParent();
-  const [step, setStep] = useState<Step>('current');
+  const [step, setStep] = useState<Step>(mode === 'create' ? 'new' : 'current');
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +43,11 @@ function PinFlow({ mode }: { mode: Mode }) {
     setResetKey((k) => k + 1);
   }, []);
 
+  const finish = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [router]);
+
   const submit = useCallback(
     async (pin: string) => {
       if (step === 'current') {
@@ -48,10 +57,9 @@ function PinFlow({ mode }: { mode: Mode }) {
             setError('Wrong PIN');
             return false;
           }
-          router.dismissTo('/');
+          finish();
           return;
         }
-        // Verify without changing lock state: changePin re-checks, so just remember it.
         const ok = await parent.verify(pin);
         if (!ok) {
           setError('Wrong PIN');
@@ -75,31 +83,36 @@ function PinFlow({ mode }: { mode: Mode }) {
         advance('new');
         return false;
       }
-      const ok = await parent.changePin(current, pin);
-      if (!ok) {
-        setError('Could not change PIN');
-        return false;
+      if (mode === 'create') {
+        await parent.setPin(pin);
+      } else {
+        const ok = await parent.changePin(current, pin);
+        if (!ok) {
+          setError('Could not change PIN');
+          return false;
+        }
       }
-      router.back();
+      finish();
     },
-    [step, mode, parent, router, advance, next, current],
+    [step, mode, parent, finish, advance, next, current],
   );
 
   const titles: Record<Step, string> = {
     current: 'Enter your current PIN',
-    new: 'Choose a new PIN',
-    confirm: 'Confirm the new PIN',
+    new: mode === 'create' ? 'Choose a parent PIN' : 'Choose a new PIN',
+    confirm: 'Confirm the PIN',
+  };
+  const subtitles: Partial<Record<Step, string>> = {
+    new:
+      mode === 'create'
+        ? 'With parental control on, only someone who knows this PIN can search YouTube, download or delete videos, or change settings. If you forget it, the only way to reset it is to clear the app’s data.'
+        : undefined,
+    current: mode === 'remove' ? 'Turning parental control off lets anyone using this phone search YouTube and download videos.' : undefined,
   };
 
   return (
     <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-      <PinPad
-        key={resetKey}
-        title={titles[step]}
-        subtitle={mode === 'remove' && step === 'current' ? 'Removing the PIN turns the parent gate off and shows the whole camera roll again.' : undefined}
-        onSubmit={submit}
-        error={error}
-      />
+      <PinPad key={resetKey} title={titles[step]} subtitle={subtitles[step]} onSubmit={submit} error={error} />
     </ScrollView>
   );
 }

@@ -1,13 +1,14 @@
 # MeTube
 
-An open-source, offline, YouTube-style video player for the videos already on your phone.
+An open-source, offline, YouTube-style video player with a built-in YouTube downloader.
+Everything it plays lives in a **MeTube folder** on the phone (Android: `Internal storage › Pictures › MeTube`, iPhone: `Files › On My iPhone › MeTube`) — the camera roll is never read.
 Built with [Expo](https://expo.dev) / React Native, runs on iPhone and Android from one codebase.
 
 ## What it does
 
 | YouTube feature | MeTube |
 | --- | --- |
-| Home feed with thumbnails, durations, "views • date" | ✅ Scans your gallery (`expo-media-library`), renders thumbnails, filter chips (Recently added, Most watched, Unwatched, Shuffle, Under 1 min, Over 10 min, Portrait, per album) |
+| Home feed with thumbnails, durations, "views • date" | ✅ Lists the MeTube folder, real YouTube titles/channels/thumbnails for downloads, filter chips (Recently added, Most watched, Unwatched, Shuffle, Under 1 min, Over 10 min, Portrait, per channel) |
 | Watch screen | ✅ Custom YouTube-style controls: tap to show/hide, **double-tap left/right to skip ±10 s** (accumulates "20 seconds"…), **hold to play at 2×**, red scrub bar with drag preview, time readout, fullscreen (rotates to landscape), Picture-in-Picture |
 | Previous / next video | ✅ Centre ⏮ ⏯ ⏭ buttons walk the queue (the list you opened the video from) |
 | Up next + Autoplay | ✅ Queue list with "Now playing" marker, autoplay toggle, 5-second **"Up next in…"** end screen with Cancel / Play now |
@@ -15,9 +16,10 @@ Built with [Expo](https://expo.dev) / React Native, runs on iPhone and Android f
 | Resume where you left off | ✅ Red progress bar on thumbnails, resumes on reopen, "views" = your own play count |
 | Like / Dislike / Save / Share | ✅ Stored on device (`AsyncStorage`); Share opens the OS share sheet with the actual file |
 | Playback speed / Loop | ✅ 0.25×–2×, loop toggle, defaults remembered |
-| Subscriptions | ✅ **Albums** tab — each gallery album/folder acts like a channel ("View album", Play all, Shuffle) |
+| Subscriptions | ✅ **Albums** tab — each YouTube channel acts like a channel page ("View album", Play all, Shuffle) |
 | You / Library | ✅ History (with Clear), Watch later, Liked videos, stats, settings |
-| Search | ✅ Searches titles, filenames and album names |
+| Search | ✅ **YouTube** search + one-tap **Download** (on-device via youtubei.js, 360p MP4), plus a "Downloaded" chip that searches the folder |
+| Parental control | ✅ Optional. Switch it on in the You tab → set a 4–6 digit PIN (stored hashed in the Keychain/Keystore). While on, YouTube search, downloads, deleting and search settings need the PIN; unlock lasts 10 min and ends when the app goes to background. Off = everyone can search and download. |
 
 | Parents area (PIN) | ✅ 4–6 digit PIN stored as a salted hash in the Keychain/Keystore, auto-locks after 10 min or when the app is backgrounded, exponential cooldown after 5 wrong guesses |
 | **Search YouTube & download** (parents only) | ✅ On-device via [youtubei.js](https://github.com/LuanRT/YouTube.js) — no server, no API key. Restricted Mode toggle. Downloads are saved inside the app with real titles/thumbnails and appear in the kids' feed under the channel name |
@@ -44,7 +46,7 @@ Everything stays on the phone — no accounts, no analytics. The only network us
    ```
 
 3. Make sure the phone is on the same Wi-Fi, then scan the QR code shown in the terminal (iPhone: Camera app · Android: the Expo Go app).
-4. Tap **Allow** when MeTube asks for access to your videos.
+4. Android asks for the videos permission the first time — that's only so it can read its own MeTube folder.
 
 If the QR connection is flaky, run `npx expo start --tunnel` instead.
 
@@ -69,8 +71,7 @@ Local alternatives: `npx expo run:android` (needs Android Studio) / `npx expo ru
 npm run web
 ```
 
-A browser has no gallery, so the web build swaps in a few CC0 sample clips purely to show the UI.
-The real app only ever plays files from your phone.
+A browser has no MeTube folder and can't reach YouTube's private API, so the web build swaps in a few CC0 sample clips purely to show the UI.
 
 ## Project layout
 
@@ -90,7 +91,8 @@ metro.config.js     aliases youtubei.js to its single-file React Native bundle
 ## Stack
 
 - [Expo SDK 57](https://docs.expo.dev) + expo-router
-- `expo-video` for playback, `expo-media-library` for reading the gallery, `expo-video-thumbnails` for posters
+- `expo-video` for playback, `expo-media-library` for the MeTube folder on Android, `expo-video-thumbnails` for posters
+- `youtubei.js` for YouTube search and stream resolution (no API key, no server), `expo-secure-store` + `expo-crypto` for the PIN
 - `react-native-gesture-handler` for tap / double-tap / hold / scrub gestures
 - `@react-native-async-storage/async-storage` for history, likes and settings
 - `youtubei.js` for YouTube search/streams, `expo-secure-store` + `expo-crypto` for the parent PIN

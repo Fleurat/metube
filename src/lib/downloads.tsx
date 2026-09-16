@@ -2,30 +2,36 @@ import { Directory, File, Paths } from 'expo-file-system';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { makeFilename, saveToFolder } from './store';
 import type { DownloadJob, DownloadedVideo } from './types';
 import { useUserData } from './userData';
 import { resolveStream, type YtSearchResult } from './youtube';
 
 /**
- * Parent-approved YouTube downloads live in the app's own documents folder
- * (not the camera roll) with a JSON manifest carrying the real title/channel:
+ * YouTube download queue. The MP4 ends up in the user-visible MeTube folder
+ * (see store.ts); what stays app-private is the metadata that a bare file
+ * can't carry — real title, channel, poster:
  *   <documents>/metube/downloads.json
- *   <documents>/metube/videos/<youtubeId>.mp4
  *   <documents>/metube/thumbs/<youtubeId>.jpg
- * Jobs run one at a time; the library provider merges finished downloads.
+ * Jobs run one at a time. `version` ticks whenever the folder contents change
+ * so the library provider knows to rescan.
  */
 
 type DownloadsApi = {
   ready: boolean;
-  downloads: DownloadedVideo[];
+  /** Metadata by YouTube id */
+  manifest: Record<string, DownloadedVideo>;
+  /** Increments whenever a file is added to / removed from the MeTube folder */
+  version: number;
   jobs: DownloadJob[];
-  totalBytes: number;
   enqueue: (video: YtSearchResult) => void;
   cancel: (youtubeId: string) => void;
   retry: (youtubeId: string) => void;
   dismissJob: (youtubeId: string) => void;
-  remove: (youtubeId: string) => Promise<void>;
-  isDownloaded: (youtubeId: string) => boolean;
+  /** Drops metadata (and poster) for a video that's no longer in the folder */
+  forget: (youtubeId: string) => void;
+  /** Call after deleting a file so the library rescans */
+  notifyChanged: () => void;
   jobFor: (youtubeId: string) => DownloadJob | undefined;
 };
 
@@ -35,18 +41,18 @@ const IS_WEB = Platform.OS === 'web';
 function root() {
   return new Directory(Paths.document, 'metube');
 }
-function videosDir() {
-  return new Directory(root(), 'videos');
-}
 function thumbsDir() {
   return new Directory(root(), 'thumbs');
+}
+function tempDir() {
+  return new Directory(Paths.cache, 'metube-downloads');
 }
 function manifestFile() {
   return new File(root(), 'downloads.json');
 }
 
 function ensureDirs() {
-  for (const d of [root(), videosDir(), thumbsDir()]) {
+  for (const d of [root(), thumbsDir(), tempDir()]) {
     if (!d.exists) d.create({ intermediates: true, idempotent: true });
   }
 }
@@ -55,34 +61,55 @@ function readManifest(): DownloadedVideo[] {
   try {
     const f = manifestFile();
     if (!f.exists) return [];
-    const parsed = JSON.parse(f.textSync()) as DownloadedVideo[];
-    // Drop entries whose file disappeared (e.g. cleared by the OS).
-    return parsed.filter((d) => {
-      try {
-        return new File(d.fileUri).exists;
-      } catch {
-        return false;
-      }
-    });
+    const parsed = JSON.parse(f.textSync());
+    return Array.isArray(parsed) ? (parsed as DownloadedVideo[]) : [];
   } catch {
     return [];
   }
 }
 
-function writeManifest(list: DownloadedVideo[]) {
+function writeManifest(map: Record<string, DownloadedVideo>) {
   try {
     ensureDirs();
-    manifestFile().write(JSON.stringify(list));
+    manifestFile().write(JSON.stringify(Object.values(map)));
   } catch {
     // Non-fatal: the next successful download rewrites it.
   }
 }
 
+/**
+ * Pre-1.1 builds kept the MP4s inside the app container. Move any that still
+ * exist into the MeTube folder so nothing the parent downloaded disappears.
+ */
+async function migrateLegacyFiles(entries: DownloadedVideo[]): Promise<DownloadedVideo[]> {
+  const out: DownloadedVideo[] = [];
+  for (const e of entries) {
+    if (!e.fileUri) {
+      out.push(e);
+      continue;
+    }
+    try {
+      const legacy = new File(e.fileUri);
+      if (legacy.exists) {
+        const filename = makeFilename(e.title, e.youtubeId);
+        const stored = await saveToFolder(legacy, filename);
+        out.push({ ...e, filename, size: stored.size || e.size, fileUri: undefined });
+        continue;
+      }
+    } catch {
+      // Couldn't move it — fall through and keep whatever metadata we have.
+    }
+    if (e.filename) out.push({ ...e, fileUri: undefined });
+  }
+  return out;
+}
+
 export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const user = useUserData();
-  const [downloads, setDownloads] = useState<DownloadedVideo[]>([]);
+  const [manifest, setManifest] = useState<Record<string, DownloadedVideo>>({});
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
   const [ready, setReady] = useState(IS_WEB);
+  const [version, setVersion] = useState(0);
   const queue = useRef<YtSearchResult[]>([]);
   const running = useRef(false);
   const aborters = useRef(new Map<string, AbortController>());
@@ -93,17 +120,29 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (IS_WEB) return;
-    // Manifest read is synchronous file IO; defer so first paint isn't blocked.
-    const t = setTimeout(() => {
-      setDownloads(readManifest());
+    let alive = true;
+    (async () => {
+      const entries = readManifest();
+      const needsMigration = entries.some((e) => e.fileUri);
+      const finalEntries = needsMigration ? await migrateLegacyFiles(entries) : entries;
+      const map: Record<string, DownloadedVideo> = {};
+      for (const e of finalEntries) map[e.youtubeId] = e;
+      if (needsMigration) writeManifest(map);
+      if (!alive) return;
+      setManifest(map);
       setReady(true);
-    }, 0);
-    return () => clearTimeout(t);
+      if (needsMigration) setVersion((v) => v + 1);
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const patchJob = useCallback((youtubeId: string, patch: Partial<DownloadJob>) => {
     setJobs((list) => list.map((j) => (j.youtubeId === youtubeId ? { ...j, ...patch } : j)));
   }, []);
+
+  const notifyChanged = useCallback(() => setVersion((v) => v + 1), []);
 
   // The queue runner re-invokes itself when a job finishes; go through a ref so the
   // callback doesn't have to reference its own binding.
@@ -118,8 +157,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     const aborter = new AbortController();
     aborters.current.set(id, aborter);
 
-    const videoFile = new File(videosDir(), `${id}.mp4`);
-    const partFile = new File(videosDir(), `${id}.part.mp4`);
+    const partFile = new File(tempDir(), `${id}.part.mp4`);
     const thumbFile = new File(thumbsDir(), `${id}.jpg`);
 
     try {
@@ -143,34 +181,37 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       });
       const result = await task.downloadAsync();
       if (!result) throw new DOMException('Cancelled', 'AbortError');
-      if (videoFile.exists) videoFile.delete();
-      partFile.moveSync(videoFile, { overwrite: true });
+
+      const title = stream.title || next.title;
+      const filename = makeFilename(title, id);
+      const stored = await saveToFolder(partFile, filename);
 
       try {
         if (thumbFile.exists) thumbFile.delete();
         await File.downloadFileAsync(stream.thumbnailUrl || next.thumbnailUrl, thumbFile, { idempotent: true });
       } catch {
-        // Poster is optional; the player still works without it.
+        // Poster is optional; a frame from the file is used instead.
       }
 
       const entry: DownloadedVideo = {
         youtubeId: id,
-        title: stream.title || next.title,
+        title,
         channel: stream.channel || next.channel,
         duration: stream.durationSeconds || next.durationSeconds,
         width: stream.width,
         height: stream.height,
-        fileUri: videoFile.uri,
+        filename: stored.filename,
         thumbUri: thumbFile.exists ? thumbFile.uri : '',
-        size: videoFile.size ?? stream.contentLength,
+        size: stored.size || stream.contentLength,
         downloadedAt: Date.now(),
         quality: stream.qualityLabel,
       };
-      setDownloads((list) => {
-        const nextList = [entry, ...list.filter((d) => d.youtubeId !== id)];
-        writeManifest(nextList);
-        return nextList;
+      setManifest((map) => {
+        const nextMap = { ...map, [id]: entry };
+        writeManifest(nextMap);
+        return nextMap;
       });
+      setVersion((v) => v + 1);
       patchJob(id, { status: 'done', progress: 1 });
     } catch (e) {
       try {
@@ -250,43 +291,40 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     setJobs((list) => list.filter((j) => j.youtubeId !== youtubeId));
   }, []);
 
-  const remove = useCallback(async (youtubeId: string) => {
-    setDownloads((list) => {
-      const target = list.find((d) => d.youtubeId === youtubeId);
-      if (target) {
-        for (const uri of [target.fileUri, target.thumbUri]) {
-          try {
-            if (uri) {
-              const f = new File(uri);
-              if (f.exists) f.delete();
-            }
-          } catch {
-            // ignore
-          }
+  const forget = useCallback((youtubeId: string) => {
+    setManifest((map) => {
+      if (!map[youtubeId]) return map;
+      const entry = map[youtubeId];
+      try {
+        if (entry.thumbUri) {
+          const f = new File(entry.thumbUri);
+          if (f.exists) f.delete();
         }
+      } catch {
+        // ignore
       }
-      const nextList = list.filter((d) => d.youtubeId !== youtubeId);
-      writeManifest(nextList);
-      return nextList;
+      const { [youtubeId]: _removed, ...rest } = map;
+      writeManifest(rest);
+      return rest;
     });
-    setJobs((list) => list.filter((j) => j.youtubeId !== youtubeId));
+    setJobs((list) => list.filter((j) => j.youtubeId !== youtubeId || j.status !== 'done'));
   }, []);
 
   const api = useMemo<DownloadsApi>(
     () => ({
       ready,
-      downloads,
+      manifest,
+      version,
       jobs,
-      totalBytes: downloads.reduce((s, d) => s + (d.size || 0), 0),
       enqueue,
       cancel,
       retry,
       dismissJob,
-      remove,
-      isDownloaded: (id) => downloads.some((d) => d.youtubeId === id),
+      forget,
+      notifyChanged,
       jobFor: (id) => jobs.find((j) => j.youtubeId === id),
     }),
-    [ready, downloads, jobs, enqueue, cancel, retry, dismissJob, remove],
+    [ready, manifest, version, jobs, enqueue, cancel, retry, dismissJob, forget, notifyChanged],
   );
 
   return <DownloadsContext.Provider value={api}>{children}</DownloadsContext.Provider>;

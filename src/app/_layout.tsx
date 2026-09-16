@@ -43,7 +43,8 @@ export default function RootLayout() {
                       <Stack.Screen name="watch" options={{ animation: 'slide_from_bottom', gestureEnabled: true, gestureDirection: 'vertical' }} />
                       <Stack.Screen name="search" options={{ animation: 'fade' }} />
                       <Stack.Screen name="album/[id]" />
-                      <Stack.Screen name="parents" />
+                      <Stack.Screen name="downloads" />
+                      <Stack.Screen name="pin" options={{ animation: 'fade' }} />
                     </Stack>
                   </QueueProvider>
                 </LibraryProvider>

@@ -23,17 +23,18 @@ function formatBytes(n: number): string {
   return `${Math.round(n / 1e3)} KB`;
 }
 
-export default function ParentsScreen() {
+/** Everything in the MeTube folder: in-flight downloads, saved videos (with delete), and search settings. */
+export default function DownloadsScreen() {
   return (
     <View style={styles.root}>
       <ParentGate>
-        <Dashboard />
+        <Manager />
       </ParentGate>
     </View>
   );
 }
 
-function Dashboard() {
+function Manager() {
   const router = useRouter();
   const parent = useParent();
   const user = useUserData();
@@ -50,34 +51,32 @@ function Dashboard() {
   );
 
   const activeJobs = dl.jobs.filter((j) => j.status !== 'done');
-  const settings = user.data.settings;
-
-  const confirmRemovePin = () =>
-    Alert.alert('Remove parent PIN?', 'The app goes back to showing the whole camera roll and anyone can open this area.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Continue', style: 'destructive', onPress: () => router.push({ pathname: '/parents/pin', params: { mode: 'remove' } }) },
-    ]);
+  const totalBytes = lib.videos.reduce((s, v) => s + (dl.manifest[v.youtubeId ?? '']?.size ?? 0), 0);
 
   const confirmDelete = (video: LocalVideo) =>
-    Alert.alert('Delete download?', `"${video.title}" will be removed from this phone.`, [
+    Alert.alert('Delete video?', `"${video.title}" will be removed from the MeTube folder on this phone.`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => video.youtubeId && dl.remove(video.youtubeId) },
+      { text: 'Delete', style: 'destructive', onPress: () => lib.deleteVideo(video).catch((e) => Alert.alert('Could not delete', String(e))) },
     ]);
 
   return (
     <>
       <Header
-        title="Parents"
+        title="Downloads"
         showBack
         right={
-          <Pressable hitSlop={8} style={styles.headerButton} onPress={parent.lock}>
-            <MaterialIcons name="lock" size={22} color={colors.text} />
-            <Text style={styles.headerButtonText}>Lock</Text>
-          </Pressable>
+          parent.hasPin ? (
+            <Pressable hitSlop={8} style={styles.headerButton} onPress={parent.lock}>
+              <MaterialIcons name="lock" size={20} color={colors.text} />
+              <Text style={styles.headerButtonText}>Lock</Text>
+            </Pressable>
+          ) : (
+            <View />
+          )
         }
       />
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable style={styles.searchBar} onPress={() => router.push('/parents/search')}>
+        <Pressable style={styles.searchBar} onPress={() => router.push('/search')}>
           <MaterialIcons name="search" size={22} color={colors.textSecondary} />
           <Text style={styles.searchText}>Search YouTube to download…</Text>
         </Pressable>
@@ -90,15 +89,13 @@ function Dashboard() {
           </Section>
         )}
 
-        <Section
-          title="Downloaded videos"
-          count={lib.downloadedVideos.length}
-          detail={lib.downloadedVideos.length ? formatBytes(dl.totalBytes) : undefined}>
-          {lib.downloadedVideos.length === 0 ? (
-            <Text style={styles.empty}>Nothing downloaded yet. Search YouTube above — saved videos appear in the kids’ feed with their real titles and thumbnails.</Text>
+        <Section title="In the MeTube folder" count={lib.videos.length} detail={totalBytes ? formatBytes(totalBytes) : undefined}>
+          <Text style={styles.folderHint}>{lib.folderLabel}</Text>
+          {lib.videos.length === 0 ? (
+            <Text style={styles.empty}>Nothing here yet. Search YouTube above — saved videos appear in the feed with their real titles and thumbnails.</Text>
           ) : (
-            lib.downloadedVideos.map((v) => (
-              <Pressable key={v.id} style={styles.dlRow} onPress={() => openVideo(v, lib.downloadedVideos)} onLongPress={() => setMenuFor(v)}>
+            lib.videos.map((v) => (
+              <Pressable key={v.id} style={styles.dlRow} onPress={() => openVideo(v, lib.videos)} onLongPress={() => setMenuFor(v)}>
                 <Thumbnail video={v} style={styles.dlThumb} />
                 <View style={styles.dlText}>
                   <Text style={styles.dlTitle} numberOfLines={2}>
@@ -116,39 +113,18 @@ function Dashboard() {
           )}
         </Section>
 
-        <Section title="What kids can see">
-          <ToggleRow
-            icon="photo-library"
-            label="Show the phone’s camera roll"
-            hint="Off = kids only see videos you downloaded here"
-            value={settings.showCameraRoll}
-            onChange={(v) => user.updateSettings({ showCameraRoll: v })}
-          />
+        <Section title="Search settings">
           <ToggleRow
             icon="shield"
             label="Safe search (YouTube Restricted Mode)"
-            hint="Filters mature results when you search"
-            value={settings.safeSearch}
+            hint="Filters mature results"
+            value={user.data.settings.safeSearch}
             onChange={(v) => user.updateSettings({ safeSearch: v })}
           />
-          <ToggleRow icon="playlist-play" label="Autoplay next video" value={settings.autoplay} onChange={(v) => user.updateSettings({ autoplay: v })} />
-        </Section>
-
-        <Section title="Parent PIN">
-          <Pressable style={styles.linkRow} onPress={() => router.push({ pathname: '/parents/pin', params: { mode: 'change' } })}>
-            <MaterialIcons name="password" size={22} color={colors.text} />
-            <Text style={styles.linkLabel}>Change PIN</Text>
-            <MaterialIcons name="chevron-right" size={22} color={colors.textSecondary} />
-          </Pressable>
-          <Pressable style={styles.linkRow} onPress={confirmRemovePin}>
-            <MaterialIcons name="lock-open" size={22} color={colors.text} />
-            <Text style={styles.linkLabel}>Remove parent PIN</Text>
-            <MaterialIcons name="chevron-right" size={22} color={colors.textSecondary} />
-          </Pressable>
         </Section>
 
         <Text style={styles.footer}>
-          Downloads are 360p MP4 files stored inside MeTube only (about 100–150 MB per hour of video). Downloading from YouTube is for personal, family use.
+          Downloads are 360p MP4 files (about 100–150 MB per hour of video), saved in the MeTube folder so you can also see them in the Files app. Downloading from YouTube is for personal, family use.
         </Text>
       </ScrollView>
 
@@ -159,7 +135,7 @@ function Dashboard() {
         actions={
           menuFor
             ? [
-                { key: 'play', label: 'Play', icon: 'play-arrow', onPress: () => openVideo(menuFor, lib.downloadedVideos) },
+                { key: 'play', label: 'Play', icon: 'play-arrow', onPress: () => openVideo(menuFor, lib.videos) },
                 { key: 'delete', label: 'Delete from phone', icon: 'delete-outline', onPress: () => confirmDelete(menuFor) },
               ]
             : []
@@ -220,6 +196,7 @@ const styles = StyleSheet.create({
   sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '600' },
   sectionCount: { color: colors.textSecondary, fontSize: 13 },
   sectionDetail: { color: colors.textSecondary, fontSize: 13 },
+  folderHint: { color: colors.textTertiary, fontSize: 12, paddingHorizontal: 16, paddingBottom: 6 },
   empty: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, paddingHorizontal: 16, paddingVertical: 6 },
   dlRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 6 },
   dlThumb: { width: 120, borderRadius: 8 },
@@ -230,7 +207,5 @@ const styles = StyleSheet.create({
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, paddingVertical: 10 },
   toggleLabel: { color: colors.text, fontSize: 15 },
   toggleHint: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
-  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 16, paddingVertical: 12 },
-  linkLabel: { color: colors.text, fontSize: 15, flex: 1 },
   footer: { color: colors.textTertiary, fontSize: 12, lineHeight: 17, textAlign: 'center', paddingHorizontal: 24, paddingTop: 24 },
 });

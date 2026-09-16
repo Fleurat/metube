@@ -47,7 +47,8 @@ export function demoVideos(): LocalVideo[] {
       modificationTime: created,
       albumId: `demo-album:${d.album}`,
       albumName: d.album,
-      source: 'gallery',
+      source: 'folder',
+      storedId: `demo:${i}`,
     };
   });
 }

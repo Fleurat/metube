@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
@@ -5,137 +6,73 @@ import { Platform } from 'react-native';
 import { demoVideos } from './demoLibrary';
 import { useDownloads } from './downloads';
 import { prettifyTitle } from './format';
-import { useParent } from './parent';
+import { deleteStoredVideo, folderLocationLabel, listStoredVideos, titleFromFilename, youtubeIdFromFilename, type StoredVideo } from './store';
 import type { DownloadedVideo, LocalAlbum, LocalVideo } from './types';
-import { useUserData } from './userData';
 
+/**
+ * The library is exactly the contents of the MeTube folder (store.ts) — the
+ * phone's camera roll is never read. Videos that came through the YouTube
+ * search are enriched with the metadata the downloads manifest kept for them;
+ * anything else in the folder shows up with a title derived from its filename.
+ */
 type LibraryState = {
-  /** Everything the current mode shows: downloads first, then the camera roll if enabled */
   videos: LocalVideo[];
-  galleryVideos: LocalVideo[];
-  downloadedVideos: LocalVideo[];
   albums: LocalAlbum[];
   byId: Map<string, LocalVideo>;
   loading: boolean;
   error: string | null;
-  /** Whether the phone's camera roll is part of the library (parent setting; always true until a PIN exists) */
-  showCameraRoll: boolean;
+  /** Human-readable location of the folder, for settings / empty states */
+  folderLabel: string;
+  /** Android needs the video permission to read the folder; iOS/web never do */
+  needsPermission: boolean;
   permission: MediaLibrary.PermissionResponse | null;
   requestPermission: () => Promise<MediaLibrary.PermissionResponse>;
-  presentPicker: () => Promise<void>;
   refresh: () => Promise<void>;
+  /** Deletes the file from the folder (and its metadata) */
+  deleteVideo: (video: LocalVideo) => Promise<void>;
 };
 
 const LibraryContext = createContext<LibraryState | null>(null);
 
 const IS_WEB = Platform.OS === 'web';
-const WEB_PERMISSION: MediaLibrary.PermissionResponse = {
+const NEEDS_PERMISSION = Platform.OS === 'android';
+const GRANTED: MediaLibrary.PermissionResponse = {
   status: MediaLibrary.PermissionStatus.GRANTED,
   granted: true,
   canAskAgain: false,
   expires: 'never',
   accessPrivileges: 'all',
 };
+const grantedAsync = async () => GRANTED;
 
-const requestWebPermission = async () => WEB_PERMISSION;
-
-const PAGE_SIZE = 250;
-const MAX_VIDEOS = 5000;
-const DEFAULT_ALBUM = Platform.OS === 'ios' ? 'Camera Roll' : 'Videos';
-
-async function fetchAllVideos(album?: MediaLibrary.AlbumRef): Promise<MediaLibrary.Asset[]> {
-  const out: MediaLibrary.Asset[] = [];
-  let after: string | undefined;
-  for (;;) {
-    const page = await MediaLibrary.getAssetsAsync({
-      mediaType: MediaLibrary.MediaType.video,
-      sortBy: [[MediaLibrary.SortBy.creationTime, false]],
-      first: PAGE_SIZE,
-      after,
-      album,
-    });
-    out.push(...page.assets);
-    if (!page.hasNextPage || out.length >= MAX_VIDEOS) break;
-    after = page.endCursor;
+function thumbExists(uri: string): boolean {
+  try {
+    return !!uri && new File(uri).exists;
+  } catch {
+    return false;
   }
-  return out;
 }
 
-async function scanLibrary(): Promise<{ videos: LocalVideo[]; albums: LocalAlbum[] }> {
-  const [assets, rawAlbums] = await Promise.all([
-    fetchAllVideos(),
-    MediaLibrary.getAlbumsAsync({ includeSmartAlbums: false }).catch(() => [] as MediaLibrary.Album[]),
-  ]);
-
-  const albumTitle = new Map<string, string>();
-  for (const a of rawAlbums) albumTitle.set(a.id, a.title);
-
-  // Android assets carry a bucket id; iOS assets don't, so we query membership per album.
-  const albumOfAsset = new Map<string, string>();
-  const needsMembership = assets.some((a) => !a.albumId);
-  if (needsMembership && rawAlbums.length > 0) {
-    await Promise.all(
-      rawAlbums
-        .filter((a) => a.assetCount > 0)
-        .map(async (album) => {
-          try {
-            const members = await fetchAllVideos(album);
-            for (const m of members) if (!albumOfAsset.has(m.id)) albumOfAsset.set(m.id, album.id);
-          } catch {
-            // Album not readable — leave its videos in the default album.
-          }
-        }),
-    );
-  }
-
-  const seen = new Set<string>();
-  const videos: LocalVideo[] = [];
-  for (const a of assets) {
-    if (seen.has(a.id)) continue;
-    seen.add(a.id);
-    const albumId = a.albumId ?? albumOfAsset.get(a.id);
-    videos.push({
-      id: a.id,
-      uri: a.uri,
-      filename: a.filename,
-      title: prettifyTitle(a.filename),
-      duration: a.duration ?? 0,
-      width: a.width || 16,
-      height: a.height || 9,
-      creationTime: a.creationTime || a.modificationTime || 0,
-      modificationTime: a.modificationTime || 0,
-      albumId,
-      albumName: (albumId && albumTitle.get(albumId)) || DEFAULT_ALBUM,
-      source: 'gallery',
-    });
-  }
-
-  return { videos, albums: groupAlbums(videos) };
-}
-
-function demoLibrary(): { videos: LocalVideo[]; albums: LocalAlbum[] } {
-  const videos = demoVideos();
-  return { videos, albums: groupAlbums(videos) };
-}
-
-/** Downloaded YouTube videos look like any other library entry; the channel plays the "album" role. */
-function downloadToLocal(d: DownloadedVideo): LocalVideo {
-  const channel = d.channel || 'YouTube';
+function toLocalVideo(stored: StoredVideo, manifest: Record<string, DownloadedVideo>): LocalVideo {
+  const youtubeId = youtubeIdFromFilename(stored.filename);
+  const meta = youtubeId ? manifest[youtubeId] : undefined;
+  const channel = meta?.channel || 'MeTube';
   return {
-    id: `yt:${d.youtubeId}`,
-    uri: d.fileUri,
-    filename: `${d.youtubeId}.mp4`,
-    title: d.title,
-    duration: d.duration,
-    width: d.width || 640,
-    height: d.height || 360,
-    creationTime: d.downloadedAt,
-    modificationTime: d.downloadedAt,
-    albumId: `yt:${channel}`,
+    id: youtubeId ? `yt:${youtubeId}` : stored.id,
+    storedId: stored.id,
+    uri: stored.uri,
+    filename: stored.filename,
+    title: meta?.title || prettifyTitle(titleFromFilename(stored.filename)),
+    duration: meta?.duration || stored.duration || 0,
+    width: stored.width || meta?.width || 640,
+    height: stored.height || meta?.height || 360,
+    creationTime: meta?.downloadedAt || stored.creationTime || stored.modificationTime || 0,
+    modificationTime: stored.modificationTime || meta?.downloadedAt || 0,
+    albumId: `channel:${channel}`,
     albumName: channel,
-    thumbnailUri: d.thumbUri || undefined,
-    source: 'download',
-    youtubeId: d.youtubeId,
+    thumbnailUri: meta && thumbExists(meta.thumbUri) ? meta.thumbUri : undefined,
+    source: meta ? 'download' : 'folder',
+    youtubeId,
   };
 }
 
@@ -156,49 +93,67 @@ function groupAlbums(videos: LocalVideo[]): LocalAlbum[] {
 
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [nativePermission, requestNativePermission] = MediaLibrary.usePermissions({ granularPermissions: ['video'] });
-  const permission = IS_WEB ? WEB_PERMISSION : nativePermission;
-  const requestPermission = IS_WEB ? requestWebPermission : requestNativePermission;
-  const user = useUserData();
-  const parent = useParent();
-  const dl = useDownloads();
-  // Until a parent PIN exists the app is a plain gallery player; once one exists the parent decides.
-  const showCameraRoll = parent.hasPin === null ? false : !parent.hasPin || user.data.settings.showCameraRoll;
-  const [galleryVideos, setGalleryVideos] = useState<LocalVideo[]>([]);
+  const permission = NEEDS_PERMISSION ? nativePermission : GRANTED;
+  const requestPermission = NEEDS_PERMISSION ? requestNativePermission : grantedAsync;
+  const { ready: dlReady, manifest, version: dlVersion, forget, notifyChanged } = useDownloads();
+  const manifestRef = useRef(manifest);
+  useEffect(() => {
+    manifestRef.current = manifest;
+  }, [manifest]);
+  const [stored, setStored] = useState<StoredVideo[]>([]);
   const [scan, setScan] = useState<'idle' | 'scanning' | 'done'>('idle');
   const [error, setError] = useState<string | null>(null);
   const scanning = useRef<Promise<void> | null>(null);
+  const rescanQueued = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (scanning.current) return scanning.current;
+    if (scanning.current) {
+      // Coalesce: one more scan after the current one finishes.
+      rescanQueued.current = true;
+      return scanning.current;
+    }
     setScan('scanning');
     const run = (async () => {
       try {
-        const result = IS_WEB ? demoLibrary() : await scanLibrary();
-        setGalleryVideos(result.videos);
+        const fresh = IS_WEB ? [] : await listStoredVideos();
+        setStored(fresh);
         setError(null);
+        // Metadata whose file is gone (deleted from the Files app) is dropped so "Saved" badges stay honest.
+        if (!IS_WEB) {
+          const present = new Set(fresh.map((s) => youtubeIdFromFilename(s.filename)));
+          for (const id of Object.keys(manifestRef.current)) if (!present.has(id)) forget(id);
+        }
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not read your videos');
+        setError(e instanceof Error ? e.message : 'Could not read the MeTube folder');
       } finally {
         setScan('done');
         scanning.current = null;
+        if (rescanQueued.current) {
+          rescanQueued.current = false;
+          void refreshRef.current();
+        }
       }
     })();
     scanning.current = run;
     return run;
-  }, []);
+  }, [forget]);
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    refreshRef.current = refresh;
+  }, [refresh]);
 
   const granted = permission?.granted ?? false;
-  const scanWanted = showCameraRoll && granted;
-  // "Loading" until we know the permission/parent state and, if the gallery is wanted, the first scan has finished.
-  const loading = !permission || parent.hasPin === null || !dl.ready || scan === 'scanning' || (scanWanted && scan === 'idle');
+  const canScan = granted && dlReady;
+  const loading = !permission || !dlReady || scan === 'scanning' || (canScan && scan === 'idle');
 
+  // Scan once we can, and again whenever the downloads provider changes the folder.
   useEffect(() => {
-    if (scanWanted) refresh();
-  }, [scanWanted, refresh]);
+    if (canScan) refresh();
+  }, [canScan, dlVersion, refresh]);
 
-  // Rescan (debounced) when the OS reports the gallery changed.
+  // Android: the OS tells us when the MediaStore changed (e.g. the user deleted a file in Files).
   useEffect(() => {
-    if (!scanWanted || IS_WEB) return;
+    if (!canScan || Platform.OS !== 'android') return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const sub = MediaLibrary.addListener(() => {
       if (timer) clearTimeout(timer);
@@ -208,29 +163,42 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       if (timer) clearTimeout(timer);
       sub.remove();
     };
-  }, [scanWanted, refresh]);
+  }, [canScan, refresh]);
 
-  const presentPicker = useCallback(async () => {
-    if (IS_WEB) return;
-    try {
-      await MediaLibrary.presentPermissionsPickerAsync(['video']);
-      await refresh();
-    } catch {
-      // Not available on this platform/version.
-    }
-  }, [refresh]);
+  const videos = useMemo<LocalVideo[]>(() => {
+    if (IS_WEB) return demoVideos();
+    return stored.map((s) => toLocalVideo(s, manifest));
+  }, [stored, manifest]);
 
-  const downloadedVideos = useMemo(() => dl.downloads.map(downloadToLocal), [dl.downloads]);
-  const videos = useMemo(
-    () => (showCameraRoll ? [...downloadedVideos, ...galleryVideos] : downloadedVideos),
-    [showCameraRoll, downloadedVideos, galleryVideos],
+  const deleteVideo = useCallback(
+    async (video: LocalVideo) => {
+      const target = stored.find((s) => s.id === video.storedId);
+      if (target) await deleteStoredVideo(target);
+      if (video.youtubeId) forget(video.youtubeId);
+      setStored((list) => list.filter((s) => s.id !== video.storedId));
+      notifyChanged();
+    },
+    [stored, forget, notifyChanged],
   );
+
   const albums = useMemo(() => groupAlbums(videos), [videos]);
   const byId = useMemo(() => new Map(videos.map((v) => [v.id, v])), [videos]);
 
   const value = useMemo<LibraryState>(
-    () => ({ videos, galleryVideos, downloadedVideos, albums, byId, loading, error, showCameraRoll, permission, requestPermission, presentPicker, refresh }),
-    [videos, galleryVideos, downloadedVideos, albums, byId, loading, error, showCameraRoll, permission, requestPermission, presentPicker, refresh],
+    () => ({
+      videos,
+      albums,
+      byId,
+      loading,
+      error,
+      folderLabel: folderLocationLabel(),
+      needsPermission: NEEDS_PERMISSION,
+      permission,
+      requestPermission,
+      refresh,
+      deleteVideo,
+    }),
+    [videos, albums, byId, loading, error, permission, requestPermission, refresh, deleteVideo],
   );
 
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;

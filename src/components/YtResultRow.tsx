@@ -4,14 +4,16 @@ import React, { memo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useDownloads } from '@/lib/downloads';
+import { useLibrary } from '@/lib/library';
 import { colors, radius } from '@/lib/theme';
 import type { YtSearchResult } from '@/lib/youtube';
 
 /** One YouTube search result with a download button that reflects queue state. */
 export const YtResultRow = memo(function YtResultRow({ result }: { result: YtSearchResult }) {
   const dl = useDownloads();
+  const lib = useLibrary();
   const job = dl.jobFor(result.id);
-  const saved = dl.isDownloaded(result.id);
+  const saved = lib.byId.has(`yt:${result.id}`);
   const meta = [result.channel, result.viewsText, result.publishedText].filter(Boolean).join(' • ');
 
   let action: React.ReactNode;

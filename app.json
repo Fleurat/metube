@@ -2,7 +2,7 @@
   "expo": {
     "name": "MeTube",
     "slug": "metube",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "metube",
@@ -12,7 +12,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.metube.app",
       "infoPlist": {
-        "UIViewControllerBasedStatusBarAppearance": true
+        "UIViewControllerBasedStatusBarAppearance": true,
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true
       }
     },
     "android": {
@@ -55,8 +57,8 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "MeTube shows and plays the videos saved on this phone.",
-          "savePhotosPermission": "MeTube shows and plays the videos saved on this phone.",
+          "photosPermission": "MeTube needs this to show the videos in its MeTube folder.",
+          "savePhotosPermission": "MeTube saves downloaded videos into its MeTube folder.",
           "isAccessMediaLocationEnabled": false,
           "granularPermissions": [
             "video"
