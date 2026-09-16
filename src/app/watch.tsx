@@ -141,41 +141,52 @@ export default function WatchScreen() {
     if (!moreOpenRef.current) sheetY.value = screenHeight;
   }, [screenHeight, fullscreen, sheetY]);
 
+  const enterFullscreen = useCallback(() => setFullscreen(true), []);
+
   /**
-   * One vertical drag gesture for the whole fullscreen surface, so the rules are unambiguous:
-   *   sheet open   → drag down closes the sheet (or snaps it back), never leaves fullscreen
-   *   sheet closed → drag up opens the sheet, drag down exits fullscreen
-   * The sheet follows the finger in both cases.
+   * The only vertical drag gesture on the screen, so the rules are unambiguous:
+   *   inline                    → drag up enters fullscreen, a long drag down minimises (back)
+   *   fullscreen, sheet closed  → drag up opens the sheet, drag down exits fullscreen
+   *   fullscreen, sheet open    → drag down closes the sheet (or snaps it back); never leaves fullscreen
+   * In fullscreen the sheet follows the finger. Sideways drift is tolerated (a thumb
+   * never moves in a straight line); only clearly horizontal drags are left to the carousels.
    */
   const fsPan = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(fullscreen)
-        .activeOffsetY([-16, 16])
-        .failOffsetX([-28, 28])
+        .activeOffsetY([-12, 12])
+        .failOffsetX([-60, 60])
         .onStart(() => {
           'worklet';
           sheetStartY.value = sheetY.value;
         })
         .onUpdate((e) => {
           'worklet';
+          if (!fullscreen) return;
           sheetY.value = Math.min(screenHeight, Math.max(0, sheetStartY.value + e.translationY));
         })
         .onEnd((e) => {
           'worklet';
+          const up = e.translationY < -80 || e.velocityY < -600;
+          const down = e.translationY > 80 || e.velocityY > 600;
+          if (!fullscreen) {
+            if (up) scheduleOnRN(enterFullscreen);
+            else if (e.translationY > 140 || e.velocityY > 900) scheduleOnRN(goBack);
+            return;
+          }
           const wasOpen = sheetStartY.value < screenHeight / 2;
           if (wasOpen) {
-            if (e.translationY > 80 || e.velocityY > 600) scheduleOnRN(closeSheet);
+            if (down) scheduleOnRN(closeSheet);
             else sheetY.value = withSpring(0, { damping: 22, stiffness: 220, mass: 0.8 });
-          } else if (e.translationY < -80 || e.velocityY < -600) {
+          } else if (up) {
             scheduleOnRN(openSheet);
-          } else if (e.translationY > 60 || e.velocityY > 600) {
+          } else if (down) {
             scheduleOnRN(exitFullscreen);
           } else {
             sheetY.value = withTiming(screenHeight, { duration: 160 });
           }
         }),
-    [fullscreen, screenHeight, sheetY, sheetStartY, openSheet, closeSheet, exitFullscreen],
+    [fullscreen, screenHeight, sheetY, sheetStartY, openSheet, closeSheet, exitFullscreen, enterFullscreen, goBack],
   );
 
   const clearCountdown = useCallback(() => {
@@ -218,10 +229,6 @@ export default function WatchScreen() {
     },
     [video, user],
   );
-
-  // Inline player only (fullscreen drags are handled by fsPan): up = fullscreen, down = minimise.
-  const onSwipeUp = useCallback(() => setFullscreen(true), []);
-  const onSwipeDown = useCallback(() => goBack(), [goBack]);
 
   const jumpTo = useCallback(
     (vid: string) => {
@@ -401,8 +408,6 @@ export default function WatchScreen() {
               active={isFocused}
               fullscreen={fullscreen}
               onToggleFullscreen={toggleFullscreen}
-              onSwipeUp={fullscreen ? undefined : onSwipeUp}
-              onSwipeDown={fullscreen ? undefined : onSwipeDown}
               insets={fsInsets}
               fullscreenOverlay={
                 <FullscreenOverlay

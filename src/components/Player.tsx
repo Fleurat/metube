@@ -40,10 +40,6 @@ export type PlayerProps = {
   /** Custom fullscreen: the parent sizes the player to the window and rotates */
   fullscreen: boolean;
   onToggleFullscreen: () => void;
-  /** Swipe up: inline → enter fullscreen; fullscreen → "More videos" */
-  onSwipeUp?: () => void;
-  /** Swipe down: inline → dismiss; fullscreen → exit fullscreen */
-  onSwipeDown?: () => void;
   /** Extra controls shown only in fullscreen (title, like/share rail…) */
   fullscreenOverlay?: React.ReactNode;
   /** Safe-area insets to respect in fullscreen (notch / home indicator) */
@@ -56,8 +52,8 @@ const NO_INSETS: PlayerInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 
 /**
  * YouTube-style player: tap to toggle controls, double-tap either side to skip
- * ±10s, hold to play at 2x, drag the red bar to scrub, prev/next in the centre,
- * swipe up/down for fullscreen and the "More videos" panel.
+ * ±10s, hold to play at 2x, drag the red bar to scrub, prev/next in the centre.
+ * Vertical swipes (fullscreen, "More videos") are handled by the watch screen.
  *
  * Mount it with `key={video.id}` so per-video state resets when the queue advances.
  */
@@ -81,8 +77,6 @@ export function Player(props: PlayerProps) {
     endOverlay,
     fullscreen,
     onToggleFullscreen,
-    onSwipeUp,
-    onSwipeDown,
     fullscreenOverlay,
   } = props;
   const insets = fullscreen ? (props.insets ?? NO_INSETS) : NO_INSETS;
@@ -314,6 +308,7 @@ export function Player(props: PlayerProps) {
       });
     const longPress = Gesture.LongPress()
       .minDuration(450)
+      .maxDistance(24)
       .runOnJS(true)
       .onStart(() => {
         if (!player.playing) return;
@@ -321,20 +316,9 @@ export function Player(props: PlayerProps) {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       })
       .onFinalize(() => setHolding(false));
-    // Vertical swipe as a pan (not a fling): a slow drag counts too, like YouTube's
-    // "drag up for more videos / drag down to minimise". Needs 16 px of vertical
-    // travel to start, gives up if the finger moves mostly sideways.
-    const vSwipe = Gesture.Pan()
-      .enabled(!!onSwipeUp || !!onSwipeDown)
-      .activeOffsetY([-16, 16])
-      .failOffsetX([-28, 28])
-      .runOnJS(true)
-      .onEnd((e) => {
-        if (e.translationY < -48 || e.velocityY < -600) onSwipeUp?.();
-        else if (e.translationY > 48 || e.velocityY > 600) onSwipeDown?.();
-      });
-    return Gesture.Simultaneous(longPress, Gesture.Exclusive(vSwipe, doubleTap, singleTap));
-  }, [onSingleTap, onDoubleTap, player, onSwipeUp, onSwipeDown]);
+    // Vertical swipes are owned by the watch screen (one gesture for inline + fullscreen).
+    return Gesture.Simultaneous(longPress, Gesture.Exclusive(doubleTap, singleTap));
+  }, [onSingleTap, onDoubleTap, player]);
 
   // ----- seek bar -------------------------------------------------------------
   const barLeft = 12 + insets.left;
