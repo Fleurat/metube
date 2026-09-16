@@ -4,6 +4,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useDownloads } from '@/lib/downloads';
+import { canMux } from '@/lib/mux';
 import { colors, radius } from '@/lib/theme';
 import { useUserData } from '@/lib/userData';
 import { resolveOptions, YouTubeUnavailableError, type DownloadOption, type DownloadOptions, type YtSearchResult } from '@/lib/youtube';
@@ -41,7 +42,7 @@ export function DownloadOptionsSheet({ result, onClose }: Props) {
   useEffect(() => {
     if (!videoId) return;
     let alive = true;
-    resolveOptions(videoId, safeSearch)
+    resolveOptions(videoId, safeSearch, canMux)
       .then((o) => {
         if (alive) setOutcome({ key: requestKey, options: o });
       })
@@ -103,6 +104,7 @@ export function DownloadOptionsSheet({ result, onClose }: Props) {
               <OptionRow key={`${o.kind}-${o.label}`} option={o} onPress={() => pick(o)} />
             ))}
             {options.options.some((o) => o.kind === 'dash') && <Text style={styles.footnote}>Resolutions above 360p are merged on this phone after downloading (no quality loss).</Text>}
+            {!canMux && <Text style={styles.footnote}>HD resolutions need the latest MeTube build (they aren’t available in Expo Go).</Text>}
           </ScrollView>
         )}
       </View>

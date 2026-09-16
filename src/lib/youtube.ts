@@ -245,7 +245,7 @@ function pickAudio(formats: YtFormat[]): YtFormat | undefined {
  * it, and audio only — each with its size. Tries each client in turn; the
  * first that yields usable streams wins for that category.
  */
-export async function resolveOptions(videoId: string, safeMode: boolean): Promise<DownloadOptions> {
+export async function resolveOptions(videoId: string, safeMode: boolean, allowMerged = true): Promise<DownloadOptions> {
   const yt = await getInnertube(safeMode);
   const reasons: string[] = [];
   let meta: Pick<DownloadOptions, 'title' | 'channel' | 'durationSeconds' | 'thumbnailUrl'> | null = null;
@@ -254,7 +254,7 @@ export async function resolveOptions(videoId: string, safeMode: boolean): Promis
   let audio: (DownloadOption & { kind: 'audio' }) | null = null;
 
   for (const client of CLIENT_ORDER) {
-    if (progressive && audio && dash.size) break;
+    if (progressive && audio && (dash.size || !allowMerged)) break;
     try {
       const info = await yt.getBasicInfo(videoId, { client });
       const status = info.playability_status;
@@ -294,14 +294,14 @@ export async function resolveOptions(videoId: string, safeMode: boolean): Promis
         }
       }
 
-      if (!audio || !dash.size) {
+      if (!audio || (allowMerged && !dash.size)) {
         const a = pickAudio(adaptive);
         const videos = adaptive.filter((f) => f.has_video && !f.has_audio && isH264Mp4(f) && (f.height ?? 0) <= MAX_HEIGHT && f.quality_label);
         if (a && videos.length) {
           try {
             const audioRef = await toRef(a, client, player);
             audio ??= { kind: 'audio', label: 'Audio only', bytes: audioRef.contentLength, audio: audioRef };
-            if (!dash.size) {
+            if (allowMerged && !dash.size) {
               // One entry per quality label (e.g. 720p and 720p60), highest bitrate wins.
               const byLabel = new Map<string, YtFormat>();
               for (const v of videos) {

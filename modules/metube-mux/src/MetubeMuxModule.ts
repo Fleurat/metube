@@ -1,4 +1,4 @@
-import { NativeModule, requireNativeModule } from 'expo';
+import { NativeModule, requireOptionalNativeModule } from 'expo';
 
 declare class MetubeMuxModule extends NativeModule<Record<string, never>> {
   /** Joins chunk files (file:// URIs) into `output`; resolves with the output size in bytes. */
@@ -7,4 +7,5 @@ declare class MetubeMuxModule extends NativeModule<Record<string, never>> {
   mux(video: string, audio: string, output: string): Promise<number>;
 }
 
-export default requireNativeModule<MetubeMuxModule>('MetubeMux');
+/** `null` in Expo Go or a build made before the module existed — callers must fall back. */
+export default requireOptionalNativeModule<MetubeMuxModule>('MetubeMux');

@@ -2,7 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
-import { MetubeMux } from '../../modules/metube-mux';
+import { concatFiles, muxFiles } from './mux';
 import { makeFilename, saveToFolder } from './store';
 import type { DownloadJob, DownloadedVideo } from './types';
 import { useUserData } from './userData';
@@ -174,10 +174,7 @@ async function downloadStream(videoId: string, safeMode: boolean, ref: StreamRef
     if (parts.length === 1) {
       parts[0].moveSync(target, { overwrite: true });
     } else {
-      await MetubeMux.concat(
-        parts.map((p) => p.uri),
-        target.uri,
-      );
+      await concatFiles(parts, target);
     }
   } finally {
     for (const p of parts) safeDelete(p);
@@ -273,7 +270,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         await downloadStream(id, safeSearch.current, option.audio, audioTemp, signal, (b) => report(videoBytes + b));
         patchJob(id, { merging: true, progress: 1, bytesWritten: totalBytes });
         try {
-          await MetubeMux.mux(videoTemp.uri, audioTemp.uri, finalTemp.uri);
+          await muxFiles(videoTemp, audioTemp, finalTemp);
         } catch (e) {
           throw new Error(`Downloaded, but this phone couldn’t merge video and audio (${e instanceof Error ? e.message : String(e)}). Try 360p.`);
         }
