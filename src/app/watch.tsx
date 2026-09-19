@@ -141,54 +141,6 @@ export default function WatchScreen() {
     if (!moreOpenRef.current) sheetY.value = screenHeight;
   }, [screenHeight, fullscreen, sheetY]);
 
-  const enterFullscreen = useCallback(() => setFullscreen(true), []);
-
-  /**
-   * The only vertical drag gesture on the screen, so the rules are unambiguous:
-   *   inline                    → drag up enters fullscreen, a long drag down minimises (back)
-   *   fullscreen, sheet closed  → drag up opens the sheet, drag down exits fullscreen
-   *   fullscreen, sheet open    → drag down closes the sheet (or snaps it back); never leaves fullscreen
-   * In fullscreen the sheet follows the finger. Sideways drift is tolerated (a thumb
-   * never moves in a straight line); only clearly horizontal drags are left to the carousels.
-   */
-  const fsPan = useMemo(
-    () =>
-      Gesture.Pan()
-        .activeOffsetY([-12, 12])
-        .failOffsetX([-60, 60])
-        .onStart(() => {
-          'worklet';
-          sheetStartY.value = sheetY.value;
-        })
-        .onUpdate((e) => {
-          'worklet';
-          if (!fullscreen) return;
-          sheetY.value = Math.min(screenHeight, Math.max(0, sheetStartY.value + e.translationY));
-        })
-        .onEnd((e) => {
-          'worklet';
-          const up = e.translationY < -80 || e.velocityY < -600;
-          const down = e.translationY > 80 || e.velocityY > 600;
-          if (!fullscreen) {
-            if (up) scheduleOnRN(enterFullscreen);
-            else if (e.translationY > 140 || e.velocityY > 900) scheduleOnRN(goBack);
-            return;
-          }
-          const wasOpen = sheetStartY.value < screenHeight / 2;
-          if (wasOpen) {
-            if (down) scheduleOnRN(closeSheet);
-            else sheetY.value = withSpring(0, { damping: 22, stiffness: 220, mass: 0.8 });
-          } else if (up) {
-            scheduleOnRN(openSheet);
-          } else if (down) {
-            scheduleOnRN(exitFullscreen);
-          } else {
-            sheetY.value = withTiming(screenHeight, { duration: 160 });
-          }
-        }),
-    [fullscreen, screenHeight, sheetY, sheetStartY, openSheet, closeSheet, exitFullscreen, enterFullscreen, goBack],
-  );
-
   const clearCountdown = useCallback(() => {
     if (countdownTimer.current) clearInterval(countdownTimer.current);
     countdownTimer.current = null;
@@ -206,6 +158,53 @@ export default function WatchScreen() {
     clearCountdown();
     queue.prev();
   }, [queue, clearCountdown]);
+
+  const { hasNext, hasPrev } = queue;
+
+  /**
+   * The only vertical drag gesture on the screen, and it moves through the
+   * queue the way the YouTube app does:
+   *   sheet closed (inline or fullscreen) → drag up plays the next video, drag down the previous one
+   *   fullscreen, sheet open              → the sheet follows the finger; drag down closes it, otherwise it snaps back
+   * Entering fullscreen and leaving the screen are on the player's own buttons,
+   * so a drag never has to mean two things at once. Sideways drift is tolerated
+   * (a thumb never moves in a straight line); only clearly horizontal drags are
+   * left to the carousels. A drag past the end of the queue does nothing rather
+   * than bouncing, which is why hasNext/hasPrev are checked here.
+   */
+  const fsPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-12, 12])
+        .failOffsetX([-60, 60])
+        .onStart(() => {
+          'worklet';
+          sheetStartY.value = sheetY.value;
+        })
+        .onUpdate((e) => {
+          'worklet';
+          // Only an already-open sheet tracks the finger; over the video a drag changes video.
+          if (!fullscreen || sheetStartY.value >= screenHeight / 2) return;
+          sheetY.value = Math.min(screenHeight, Math.max(0, sheetStartY.value + e.translationY));
+        })
+        // goNext/goPrev clear the autoplay countdown, which touches a ref. scheduleOnRN
+        // hands them to the JS thread once the gesture has ended, but the compiler can't
+        // see past it and reads that as a ref access during render.
+        // eslint-disable-next-line react-hooks/refs
+        .onEnd((e) => {
+          'worklet';
+          const up = e.translationY < -80 || e.velocityY < -600;
+          const down = e.translationY > 80 || e.velocityY > 600;
+          if (fullscreen && sheetStartY.value < screenHeight / 2) {
+            if (down) scheduleOnRN(closeSheet);
+            else sheetY.value = withSpring(0, { damping: 22, stiffness: 220, mass: 0.8 });
+            return;
+          }
+          if (up && hasNext) scheduleOnRN(goNext);
+          else if (down && hasPrev) scheduleOnRN(goPrev);
+        }),
+    [fullscreen, screenHeight, sheetY, sheetStartY, closeSheet, goNext, goPrev, hasNext, hasPrev],
+  );
 
   const onEnded = useCallback(() => {
     if (!user.data.settings.autoplay || !queue.hasNext) return;
