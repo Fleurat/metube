@@ -72,13 +72,27 @@ export class YouTubeUnavailableError extends Error {
 
 const IS_WEB = RNPlatform.OS === 'web';
 /**
- * Clients to ask, in order. Observed (Sep 2026): IOS and MWEB hand out working
- * separate video/audio streams (all resolutions up to 1080p, H.264); ANDROID
- * and MWEB hand out the single 360p file; ANDROID_VR works on many networks
- * but trips the "not a bot" check on others; the web clients rarely work
- * without a proof-of-origin token but cost one request each to try.
+ * Clients to ask, in order. What matters here is not just which client lists a
+ * format, but whether its URLs survive the ranged download in downloads.tsx.
+ *
+ * Measured (Sep 2026), 1080p H.264, 8 MB chunks:
+ *   YTKIDS  every chunk 200 — the whole file arrives. Kids catalog only;
+ *           anything else comes back "This video is unavailable".
+ *   ANDROID one 360p progressive file, fetched whole in a single request.
+ *           Its adaptive formats have no deciphrable URL.
+ *   IOS     chunk 0 is 200 and every later chunk is 403: the URL is single
+ *           use. Re-resolving does not help — a freshly minted IOS URL asked
+ *           for chunk 1 is refused too, so only a range starting at 0 is ever
+ *           served. Fine for a stream that fits in one chunk, useless past it.
+ *   MWEB    same single-use behaviour as IOS.
+ *   ANDROID_VR  works on many networks, trips the "not a bot" check on others.
+ *   WEB/TV  need a proof-of-origin token we can't produce on a phone.
+ *
+ * So the working clients go first. IOS/MWEB stay as last-ditch options because
+ * a short audio track still fits in a single chunk, but they must never
+ * outrank a client that can deliver a whole file.
  */
-const CLIENT_ORDER: Types.InnerTubeClient[] = ['IOS', 'ANDROID', 'MWEB', 'ANDROID_VR', 'YTKIDS', 'WEB', 'TV'];
+const CLIENT_ORDER: Types.InnerTubeClient[] = ['YTKIDS', 'ANDROID', 'IOS', 'MWEB', 'ANDROID_VR', 'WEB', 'TV'];
 const MAX_HEIGHT = 1080;
 
 // ---------------------------------------------------------------------------
