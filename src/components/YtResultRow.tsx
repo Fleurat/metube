@@ -79,7 +79,7 @@ export const YtResultRow = memo(function YtResultRow({ result }: { result: YtSea
           {meta}
         </Text>
         {job?.status === 'error' && job.error ? (
-          <Text style={styles.error} numberOfLines={2}>
+          <Text style={styles.error} numberOfLines={6}>
             {job.error}
           </Text>
         ) : null}

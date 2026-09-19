@@ -119,7 +119,7 @@ async function migrateLegacyFiles(entries: DownloadedVideo[]): Promise<Downloade
   return out;
 }
 
-const httpStatus = (e: unknown) => /status:? (\d{3})/.exec(e instanceof Error ? e.message : String(e))?.[1];
+const httpStatus = (e: unknown) => /(?:HTTP|status):?\s*(\d{3})/i.exec(e instanceof Error ? e.message : String(e))?.[1];
 
 type Progress = (bytesWritten: number) => void;
 
